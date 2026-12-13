@@ -1,6 +1,7 @@
 package com.csqtt.client.ui.legacy
 
 import com.csqtt.client.showRaisedToast
+import com.csqtt.client.toLogExport
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -126,7 +127,7 @@ private fun LogsTerminal() {
             ) {
                 IconButton(
                     onClick = {
-                        val text = currentLogs.joinToString("\n") { if (it.count > 1) "${it.message} (X${it.count})" else it.message }
+                        val text = currentLogs.toLogExport(TunnelManager.stats.value)
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         clipboard.setPrimaryClip(ClipData.newPlainText("CSQTT Logs", text))
                         context.showRaisedToast(copiedMessage, Toast.LENGTH_SHORT)
@@ -157,7 +158,6 @@ private fun LogsTerminal() {
         }
     }
 }
-
 
 @Composable
 private fun PinnedLogStats() {

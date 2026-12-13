@@ -22,3 +22,13 @@ data class LogEntry(
 }
 
 internal data class LogGroup(val message: String, val isError: Boolean, val level: LogLevel?)
+
+internal fun Iterable<LogEntry>.toLogExport(stats: String): String = buildString {
+    append(stats)
+    appendLine()
+    for (entry in this@toLogExport) {
+        appendLine()
+        append(entry.message)
+        if (entry.count > 1) append(" (X${entry.count})")
+    }
+}

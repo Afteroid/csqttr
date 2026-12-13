@@ -31,4 +31,11 @@ class LogEntryTest {
         assertNotEquals(first.group, second.copy(message = second.message.replace("192.0.2.1", "192.0.2.2")).group)
         assertNotEquals(first.group, second.copy(message = second.message.replace("0 мс", "1 мс")).group)
     }
+
+    @Test
+    fun exportStartsWithStatisticsAndIncludesRepeatCounts() {
+        val entries = listOf(LogEntry("ready", "Готово", count = 30), LogEntry("next", "Дальше"))
+
+        assertEquals("Активных: 10\n\nГотово (X30)\nДальше", entries.toLogExport("Активных: 10"))
+    }
 }

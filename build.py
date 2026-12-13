@@ -58,7 +58,7 @@ def through_wsl(argv):
             raise ValueError(f"The checkout's distribution must use WSL 2.\n{WSL_INSTALL}")
         linux_root = "/" + "/".join(checkout.parts[1:])
     else:
-        _, distro = min(distros)
+        _, distro = min(distros, key=lambda row: row[0])
         linux_root = wsl_text(capture("wsl.exe", "--distribution", distro, "--exec", "wslpath", "-a", "-u", str(ROOT)))
     run("wsl.exe", "--distribution", distro, "--cd", linux_root, "--exec",
         "bash", "-lc", 'exec python3 build.py "$@"', "build.py", *argv)
@@ -138,8 +138,11 @@ def check_ios():
     run("cargo", "check", "--release", cwd=BACKEND / "ios-core")
 
 
-def server_cores():
-    run("bash", BACKEND / "rust-server/build_linux.sh", "--no-tests")
+def server_cores(*, tests=False, diagnostics=False):
+    options = ["--tests" if tests else "--no-tests"]
+    if diagnostics:
+        options.append("--diagnostics")
+    run("bash", BACKEND / "rust-server/build_linux.sh", *options)
 
 
 def parse_abis(value):
@@ -169,6 +172,12 @@ def main():
             target.add_argument("--variant", choices=("debug", "release"), default="debug")
             target.add_argument("--test", action="store_true", help="run Android unit tests")
             target.add_argument("--preview", metavar="SUFFIX", help="build a preview APK, e.g. --preview=-abcdef123456")
+        if name == "server-cores":
+            checks = target.add_mutually_exclusive_group()
+            checks.add_argument("--tests", action="store_true", help="run server checks before cross-compiling")
+            checks.add_argument("--no-tests", action="store_false", dest="tests", help="build without server checks (default)")
+            target.set_defaults(tests=False)
+            target.add_argument("--diagnostics", action="store_true", help="enable server diagnostics")
     args = parser.parse_args()
     if getattr(args, "preview", None) and args.variant != "debug":
         parser.error("--preview requires the debug variant")
@@ -194,7 +203,9 @@ def main():
         rust_build("rust-client", rust_host(), "client", "client")
     if args.target == "server" or (args.target == "all" and linux):
         rust_build("rust-server", rust_host(), "csqtt", "server")
-    if args.target == "server-cores" or (args.target == "all" and linux):
+    if args.target == "server-cores":
+        server_cores(tests=args.tests, diagnostics=args.diagnostics)
+    if args.target == "all" and linux:
         server_cores()
     if args.target == "ios" or (args.target == "all" and mac):
         for target in IOS_TARGETS:

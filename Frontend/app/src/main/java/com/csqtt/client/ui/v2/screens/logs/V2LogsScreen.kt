@@ -46,6 +46,7 @@ import com.csqtt.client.LogEntry
 import com.csqtt.client.LogLevel
 import com.csqtt.client.TunnelManager
 import com.csqtt.client.showRaisedToast
+import com.csqtt.client.toLogExport
 import com.csqtt.client.ui.v2.components.V2Card
 import com.csqtt.client.ui.v2.components.V2TopBar
 import com.csqtt.client.ui.v2.components.V2TransparentIconButton
@@ -170,7 +171,7 @@ private fun V2LogsTerminal() {
                                     context.showRaisedToast("Логи пусты", android.widget.Toast.LENGTH_SHORT)
                                     return@clickable
                                 }
-                                val text = currentLogs.joinToString("\n") { if (it.count > 1) "${it.message} (X${it.count})" else it.message }
+                                val text = currentLogs.toLogExport(TunnelManager.stats.value)
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 clipboard.setPrimaryClip(ClipData.newPlainText("CSQTT Logs", text))
                                 context.showRaisedToast("Логи скопированы", android.widget.Toast.LENGTH_SHORT)
@@ -189,7 +190,6 @@ private fun V2LogsTerminal() {
         }
     }
 }
-
 
 @Composable
 private fun PinnedLogStats() {
