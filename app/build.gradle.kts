@@ -72,8 +72,8 @@ android {
         applicationId = "csqttr.quic.amurcanov"
         minSdk = 26
         targetSdk = 37
-        versionCode = 250
-        versionName = "2.5.3"
+        versionCode = 257
+        versionName = "3.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

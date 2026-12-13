@@ -468,7 +468,7 @@ dependencies = [
 
 [[package]]
 name = "csqtt-client"
-version = "2.5.0"
+version = "3.0.0"
 dependencies = [
  "aes",
  "anyhow",
