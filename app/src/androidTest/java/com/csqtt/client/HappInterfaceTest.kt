@@ -62,17 +62,6 @@ class HappInterfaceTest {
         runBlocking { store.clearProfile(28); store.saveProfileName(0, ""); store.saveThemeMode("dark") }
     }
 
-    @Test fun removedDesignMigratesToOriginalPalette() {
-        runBlocking { store.saveThemeMode("dark"); store.saveUiDesign(UiDesignPresets.NEW) }
-        compose.waitUntil(5000) { runBlocking { store.uiDesign.first() == UiDesignPresets.ORIGINAL_250 } }
-        compose.onNodeWithContentDescription("Настройки").performClick()
-        compose.onNodeWithText("Новый · 2.5.0").performScrollTo().performClick()
-        compose.onNodeWithText("Новый", substring = false).assertDoesNotExist()
-        compose.onNodeWithText("Классический").assertIsDisplayed()
-        screenshot("review21-design-presets.png")
-        runBlocking { check(store.readProfileConnectionSettings(0).peer == "203.0.113.10") }
-    }
-
     @Test fun profileAndTurnPingResultsSurviveNavigationAndReopeningDialogs() {
         PingResultsCache.saveProfile(0, ProfilePingResult.Success(37))
         PingResultsCache.saveTurn(TurnSubnetRegistry.subnets.first().id, 51)
@@ -352,7 +341,8 @@ class HappInterfaceTest {
         val owner = "owner-private-hash-1234567890"
         val own = "participant-own-hash-1234567890"
         runBlocking {
-            check(store.saveImportedLink(27, formatCsqttLink("203.0.113.127", 46127, "FixturePassword", hashes = listOf(owner)), "Owner hash fixture"))
+            store.saveImportedLink(27, formatCsqttLink("203.0.113.127", 46127, "FixturePassword", hashes = listOf(owner)), "Owner hash fixture")
+            check(store.readProfileConnectionSettings(27).peer == "203.0.113.127")
             store.saveActiveProfile(27)
             store.saveVkHashesOnly(own)
         }

@@ -1,6 +1,5 @@
 package com.csqtt.client.ui.v2.screens.connection
 
-import com.csqtt.client.ui.v2.design.V2TextSizes
 import android.app.Activity
 import android.content.ClipboardManager
 import android.content.Intent
@@ -36,10 +35,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import com.csqtt.client.ui.v2.components.V2AdaptiveScreen
-import com.csqtt.client.ui.v2.components.LocalV2AdaptiveMetrics
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
@@ -47,7 +43,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,7 +53,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -121,7 +115,6 @@ fun V2ConnectionScreen(
     val cooldownActive by TunnelManager.cooldownActive.collectAsStateWithLifecycle()
     val uptimeSeconds by TunnelManager.uptimeSeconds.collectAsStateWithLifecycle()
     val tunnelBusy = tunnelRunning || tunnelStarting || tunnelStopping || autoPausedForWifi
-    val profileChecking by com.csqtt.client.ProfileTunnelProbe.isChecking.collectAsStateWithLifecycle()
 
     val peer by settingsStore.peer.collectAsStateWithLifecycle(initialValue = "")
     val vkHashes by settingsStore.vkHashes.collectAsStateWithLifecycle(initialValue = "")
@@ -218,9 +211,7 @@ fun V2ConnectionScreen(
     val parsedLink = remember(tunnelAuthSettings.csqttLink) {
         parseCsqttLink(tunnelAuthSettings.csqttLink)
     }
-    val linkHashesRemoved by settingsStore.linkHashesRemoved.collectAsStateWithLifecycle(initialValue = emptySet())
-    // the owner's hashes still in use: the ones the participant took out do not count
-    val linkHashes = parsedLink?.hashes.orEmpty().filterNot { it in linkHashesRemoved }
+    val linkHashes = parsedLink?.hashes.orEmpty()
     val linkTokenActive = csqttLinkMode && !parsedLink?.vkAccessToken.isNullOrEmpty()
 
     val rawManualHashes = remember(vkHashes) {
@@ -235,14 +226,15 @@ fun V2ConnectionScreen(
     val hashSettingsLoaded = savedHashMode != null && savedVkAccessToken != null
     val autoOrInteractive = accountAutoJsMode || (savedHashMode != null && savedHashMode != "manual")
     val hashesReady = savedVkAccessToken?.isNotBlank() == true
-    val readyVkCredentials = hashSettingsLoaded && ConnectionStartPolicy.hasReadyVkCredentials(
-        csqttLinkMode,
-        linkHashes.size,
-        linkTokenActive,
-        autoOrInteractive,
-        hashesReady,
-        manualHashes.size,
-    )
+    val readyVkCredentials = vkAuthMode == CsqttConstants.VkAuth.MODE_WORKSPACE ||
+        (hashSettingsLoaded && ConnectionStartPolicy.hasReadyVkCredentials(
+            csqttLinkMode,
+            linkHashes.size,
+            linkTokenActive,
+            autoOrInteractive,
+            hashesReady,
+            manualHashes.size,
+        ))
     val peerPortValid = serverPeerPort in 1..65535
     val trimmedPeer = peer.trim()
     val isLocalOrUnspecifiedPeer = trimmedPeer == "0.0.0.0" || trimmedPeer == "127.0.0.1" || trimmedPeer.equals("localhost", ignoreCase = true) || trimmedPeer == "::1"
@@ -279,7 +271,7 @@ fun V2ConnectionScreen(
                 putExtra("port", 0)
                 putExtra("sni", settingsStore.sni.first())
                 putExtra("connection_password", source.password)
-                putExtra("vk_auth_mode", vkAuthMode)
+                putExtra("vk_auth_mode", settingsStore.vkAuthMode.first())
                 putExtra("captcha_mode", settingsStore.captchaMode.first())
                 putExtra("captcha_solve_method", settingsStore.captchaSolveMethod.first())
                 putExtra("fingerprint", settingsStore.selectedFingerprint.first())
@@ -301,7 +293,11 @@ fun V2ConnectionScreen(
                         99,
                         true,
                     )
-                    context.showRaisedToast("Android отклонил запуск VPN. Проверьте права приложения.")
+                    Toast.makeText(
+                        context,
+                        "Android отклонил запуск VPN. Проверьте права приложения.",
+                        Toast.LENGTH_LONG,
+                    ).show()
                 }
         }
     }
@@ -319,7 +315,6 @@ fun V2ConnectionScreen(
     }
 
     fun toggleTunnel() {
-        if (profileChecking) return
         if (tunnelRunning || tunnelStarting || autoPausedForWifi) {
             context.startService(Intent(context, TunnelService::class.java).apply { action = "STOP" })
             return
@@ -369,50 +364,129 @@ fun V2ConnectionScreen(
 
     // --- visuals ---
     val isStarting = tunnelStarting && !tunnelRunning && !tunnelStopping
-    val canToggle = !profileChecking && !tunnelStopping &&
+    val canToggle = !tunnelStopping &&
         (tunnelRunning || isStarting || autoPausedForWifi || !cooldownActive || !configurationValid)
     val activeVisual = tunnelRunning || isStarting || autoPausedForWifi || tunnelStopping
-    val darkSurface = colors.background.luminance() < 0.5f
-    val powerInk = when {
-        isStarting || tunnelStopping || autoPausedForWifi || profileChecking -> colors.warning
-        tunnelRunning -> colors.success
-        darkSurface -> androidx.compose.ui.graphics.Color(0xFF78ADF5)
-        else -> colors.accent
-    }
-    val powerOutline = if (!activeVisual && !profileChecking && darkSurface)
-        androidx.compose.ui.graphics.Color(0xFF3567AA) else powerInk
 
-    V2AdaptiveScreen(modifier.fillMaxSize().padding(horizontal = V2Sizes.ScreenPadding)) {
-        val layout = LocalV2AdaptiveMetrics.current
-        V2TopBar(version = version, onSettings = onSettings, actions = {
-            V2CircleIconButton(iconPainter = painterResource(R.drawable.ic_v2_plus), contentDescription = "Добавить профиль", onClick = { showAddChoiceDialog = true })
-        })
-        Column(Modifier.fillMaxWidth().padding(top = layout.gap, bottom = layout.gap * 2), horizontalAlignment = Alignment.CenterHorizontally) {
-            androidx.compose.material3.Surface(shape = androidx.compose.foundation.shape.CircleShape,
-                color = powerOutline.copy(alpha = 0.07f), modifier = Modifier.size(layout.powerSize)) {
-                Box(contentAlignment = Alignment.Center) {
-            androidx.compose.material3.Surface(onClick = { toggleTunnel() }, enabled = canToggle, shape = androidx.compose.foundation.shape.CircleShape,
-                color = colors.surface,
-                border = androidx.compose.foundation.BorderStroke(2.dp, powerOutline), modifier = Modifier.size(layout.powerSize - 14.dp)) {
-                Column(verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                    val buttonText = powerInk
-                    Icon(androidx.compose.material.icons.Icons.Outlined.PowerSettingsNew, if(activeVisual) "Отключить" else "Подключить", tint = buttonText, modifier = Modifier.size((layout.powerSize / 4).coerceIn(28.dp, 56.dp)))
-                    Text(when { profileChecking -> "Проверка…"; tunnelStopping -> "Остановка…"; isStarting -> "Подключение…"; autoPausedForWifi -> "Пауза Wi-Fi"; tunnelRunning -> "Подключено"; else -> "Отключено" },
-                        fontSize = V2TextSizes.Action, color = buttonText, modifier = Modifier.padding(top = 10.dp))
-                    if(tunnelRunning) Text(formatTunnelUptime(uptimeSeconds), fontSize = V2TextSizes.Secondary, color = buttonText, modifier = Modifier.padding(top = 4.dp))
-                }
-            }
-                }
-            }
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = V2Sizes.ScreenPadding),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            V2TopBar(
+                version = version,
+                onSettings = onSettings,
+                onVersionClick = onVersionClick,
+                actions = {
+                    V2CircleIconButton(
+                        icon = Icons.Filled.Speed,
+                        contentDescription = "Замер ресурсов",
+                        onClick = onOpenResourceMonitor,
+                    )
+                    V2CircleIconButton(
+                        iconPainter = painterResource(R.drawable.ic_v2_plus),
+                        contentDescription = "Добавить профиль",
+                        onClick = { showAddChoiceDialog = true },
+                    )
+                },
+            )
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            V2FlowerButton(
+                connected = activeVisual,
+                enabled = canToggle,
+                onClick = { toggleTunnel() },
+            )
+            Text(
+                text = if (activeVisual) "Подключено" else "Отключено",
+                style = MaterialTheme.typography.headlineSmall,
+                color = colors.textPrimary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = V2Spacing.Xxl),
+            )
+            Text(
+                text = connectionHint(
+                    running = tunnelRunning,
+                    starting = isStarting,
+                    stopping = tunnelStopping,
+                    autoPaused = autoPausedForWifi,
+                    cooldown = cooldownActive,
+                    uptimeSeconds = uptimeSeconds,
+                    configurationValid = configurationValid,
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.textMuted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = V2Spacing.Xs),
+            )
         }
-        com.csqtt.client.ui.WifiConnectionStatus(settingsStore, tunnelRunning, autoPausedForWifi, Modifier.padding(bottom = 8.dp))
-        com.csqtt.client.ui.WifiDiscoveryCard(settingsStore, Modifier.padding(bottom = 8.dp))
-        val batterySaving by com.csqtt.client.BatterySaver.active.collectAsStateWithLifecycle()
-        if (batterySaving && tunnelRunning) Text(com.csqtt.client.BatterySaver.BADGE, color = colors.warning, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
-        HappServerList(settingsStore, activeProfile, tunnelBusy, { creatingProfile = false; editingProfile = it }, Modifier.weight(1f).padding(bottom = 8.dp))
-    }
-    if(showProfileDialog) androidx.compose.ui.window.Dialog(onDismissRequest = { showProfileDialog = false }) {
-        V2ProfilePickerMenu(settingsStore, activeProfile, profileNames, occupiedProfiles, profileSubscriptions, tunnelBusy, { showProfileDialog = false }, { creatingProfile = false; editingProfile = it })
+
+            V2ProfileCard(
+                name = if (activeProfile in occupiedProfiles) {
+                    profileDisplayName(activeProfile, profileNames, profileSubscriptions)
+                } else {
+                    "Нет профилей"
+                },
+                profileIndex = activeProfile,
+                expanded = showProfileDialog,
+                onClick = { showProfileDialog = !showProfileDialog },
+                modifier = Modifier.padding(bottom = V2Spacing.Sm),
+            )
+        }
+
+        if (showProfileDialog) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { showProfileDialog = false },
+                    ),
+            )
+        }
+
+        AnimatedVisibility(
+            visible = showProfileDialog,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(bottom = 74.dp),
+            enter = fadeIn(animationSpec = tween(180)) +
+                    slideInVertically(
+                        initialOffsetY = { it / 4 },
+                        animationSpec = tween(180),
+                    ),
+            exit = fadeOut(animationSpec = tween(140)) +
+                    slideOutVertically(
+                        targetOffsetY = { it / 6 },
+                        animationSpec = tween(140),
+                    ),
+        ) {
+            V2ProfilePickerMenu(
+                modifier = Modifier.fillMaxWidth(),
+                settingsStore = settingsStore,
+                activeProfile = activeProfile,
+                profileNames = profileNames,
+                occupiedProfiles = occupiedProfiles,
+                profileSubscriptions = profileSubscriptions,
+                tunnelBusy = tunnelBusy,
+                onDismiss = { showProfileDialog = false },
+                onEditProfile = {
+                    creatingProfile = false
+                    editingProfile = it
+                },
+            )
+        }
     }
 
     V2AddProfileMenu(
@@ -457,10 +531,7 @@ fun V2ConnectionScreen(
                     context.showRaisedToast("Нет свободных профилей", Toast.LENGTH_SHORT)
                     return@launch
                 }
-                if (!settingsStore.saveImportedLink(slot, text)) {
-                    context.showRaisedToast(IMPORT_NO_PASSWORD, Toast.LENGTH_SHORT)
-                    return@launch
-                }
+                settingsStore.saveImportedLink(slot, text)
                 context.showRaisedToast(
                     "Добавлен профиль: ${parsed.host}",
                     Toast.LENGTH_SHORT,
@@ -519,10 +590,7 @@ fun V2ConnectionScreen(
                             context.showRaisedToast("Нет свободных профилей", Toast.LENGTH_SHORT)
                             return@launch
                         }
-                        if (!settingsStore.saveImportedLink(slot, text)) {
-                            context.showRaisedToast(IMPORT_NO_PASSWORD, Toast.LENGTH_SHORT)
-                            return@launch
-                        }
+                        settingsStore.saveImportedLink(slot, text)
                         context.showRaisedToast(
                             "Добавлен профиль из QR: ${parsed.host}",
                             Toast.LENGTH_SHORT,
@@ -597,7 +665,7 @@ private fun connectionHint(
 ): String = when {
     stopping -> "Остановка туннеля..."
     starting -> "Подключение..."
-    autoPaused -> "Автопауза · Wi-Fi"
+    autoPaused -> "Приостановлено (подключён домашний Wi-Fi)"
     running -> "Активно: ${formatTunnelUptime(uptimeSeconds)}"
     cooldown -> "Ожидание после сброса сети..."
     !configurationValid -> "Проверьте профиль перед подключением"
@@ -653,8 +721,8 @@ private fun V2ProfileCard(
                 text = displayName,
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontFamily = V2DisplayFamily,
-                    fontWeight = FontWeight.Normal,
-                    fontSize = V2TextSizes.Body,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
                     letterSpacing = 0.5.sp,
                 ),
                 color = colors.textPrimary,

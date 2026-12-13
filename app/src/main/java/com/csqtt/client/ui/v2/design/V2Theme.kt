@@ -96,12 +96,13 @@ private fun v2ColorScheme(colors: V2Colors, dark: Boolean) =
 @Suppress("DEPRECATION")
 @Composable
 fun CsqttV2Theme(
-    darkTheme: Boolean = true,
+    darkTheme: Boolean = false,
     themePalette: String? = null,
     uiScalePercent: Int = 100,
     content: @Composable () -> Unit,
 ) {
-    val colors = if (darkTheme) v2DarkColorsForPalette(themePalette)
+    val colors = if (darkTheme && themePalette == null) V2GreenDarkColors
+        else if (darkTheme) v2DarkColorsForPalette(themePalette)
         else if (themePalette in setOf(V2DarkPalette.ORIGINAL, V2DarkPalette.SOFT)) V2ClassicLightColors
         else V2LightColors
     val colorScheme = remember(darkTheme, colors) { v2ColorScheme(colors, darkTheme) }

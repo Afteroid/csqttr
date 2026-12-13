@@ -74,9 +74,6 @@ fun FloatingToolbar(
     val turnSubnetIpLimit by settingsStore.turnSubnetIpLimit.collectAsStateWithLifecycle(
         initialValue = "ALL",
     )
-    val uiDesign by settingsStore.uiDesign.collectAsStateWithLifecycle(
-        initialValue = com.csqtt.client.UiDesignPresets.DEFAULT,
-    )
     var isExpanded by rememberSaveable { mutableStateOf(false) }
     var showQrScanner by rememberSaveable { mutableStateOf(false) }
     var showSupportDeveloperDialog by rememberSaveable { mutableStateOf(false) }
@@ -331,14 +328,6 @@ fun FloatingToolbar(
                         ),
                         enabled = true,
                         onSelected = onThemeChange,
-                    )
-
-                    CompactDropdownSetting(
-                        title = "Дизайн",
-                        selectedKey = uiDesign,
-                        options = com.csqtt.client.UiDesignPresets.options,
-                        enabled = true,
-                        onSelected = { design -> scope.launch { settingsStore.saveUiDesign(design) } },
                     )
 
                     OutlinedButton(

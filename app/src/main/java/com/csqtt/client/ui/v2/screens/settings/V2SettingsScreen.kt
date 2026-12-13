@@ -9,7 +9,6 @@ import com.csqtt.client.ui.v2.dialogs.V2TcpTransportRiskDialog
 import com.csqtt.client.ui.v2.dialogs.V2TurnTransportInfoDialog
 import com.csqtt.client.ui.v2.dialogs.V2VkTokenRevokeDialog
 import com.csqtt.client.ui.v2.dialogs.V2WifiAutoPauseInfoDialog
-import com.csqtt.client.ui.v2.dialogs.V2WifiNetworkListDialog
 import com.csqtt.client.ui.v2.dialogs.V2WorkModeInfoDialog
 
 import android.content.ClipData
@@ -49,6 +48,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +56,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.csqtt.client.GoobyPolicy
 import com.csqtt.client.CsqttConstants
 import com.csqtt.client.SettingsStore
 import com.csqtt.client.TunnelAuthSnapshot
@@ -115,6 +116,7 @@ fun V2SettingsScreen(
     val activeProfile = tunnelAuthSettings.profile
     val csqttLinkMode = tunnelAuthSettings.csqttLinkMode
     val participantMode = csqttLinkMode
+    val ownerMode by settingsStore.uiOwnerMode.collectAsStateWithLifecycle(false)
 
     val activeFingerprint by settingsStore.selectedFingerprint.collectAsStateWithLifecycle(
         initialValue = CsqttConstants.Tunnel.DEFAULT_FINGERPRINT,
@@ -133,15 +135,14 @@ fun V2SettingsScreen(
     val turnTransport by settingsStore.turnTransport.collectAsStateWithLifecycle(
         initialValue = SettingsStore.cachedTurnTransport ?: CsqttConstants.Tunnel.DEFAULT_TURN_TRANSPORT,
     )
-    val goobyStrategy by settingsStore.goobyStrategy.collectAsStateWithLifecycle(com.csqtt.client.GoobyPolicy.DEFAULT_STRATEGY)
     val goobyEnabled by settingsStore.goobyEnabled.collectAsStateWithLifecycle(SettingsStore.cachedGoobyEnabled)
+    val goobyStrategy by settingsStore.goobyStrategy.collectAsStateWithLifecycle(GoobyPolicy.DEFAULT_STRATEGY)
     val srtpMode by settingsStore.srtpMode.collectAsStateWithLifecycle(
         initialValue = SettingsStore.cachedSrtpMode ?: CsqttConstants.SrtpMode.DEFAULT,
     )
-    val themeMode by settingsStore.themeMode.collectAsStateWithLifecycle(initialValue = CsqttConstants.Theme.MODE_DARK)
+    val loggingEnabled by settingsStore.loggingEnabled.collectAsStateWithLifecycle(initialValue = true)
+    val themeMode by settingsStore.themeMode.collectAsStateWithLifecycle(initialValue = CsqttConstants.Theme.MODE_SYSTEM)
     val autoPauseOnWifi by settingsStore.autoPauseOnWifi.collectAsStateWithLifecycle(initialValue = false)
-    val wifiNetworkListMode by settingsStore.wifiNetworkListMode.collectAsStateWithLifecycle(initialValue = "whitelist")
-    val wifiNetworkListSsids by settingsStore.wifiNetworkListSsids.collectAsStateWithLifecycle(initialValue = "")
     val participantShowLogs by settingsStore.participantShowLogs.collectAsStateWithLifecycle(initialValue = false)
     val extraWorkers by settingsStore.extraWorkers.collectAsStateWithLifecycle(
         initialValue = SettingsStore.cachedExtraWorkers ?: false,
@@ -151,6 +152,7 @@ fun V2SettingsScreen(
     val tunnelRunning by TunnelManager.running.collectAsStateWithLifecycle()
     val tunnelStarting by TunnelManager.starting.collectAsStateWithLifecycle()
     val tunnelStopping by TunnelManager.stopping.collectAsStateWithLifecycle()
+    val tunnelBusy = tunnelRunning || tunnelStarting || tunnelStopping
 
     var vkAuthMode by rememberSaveable { mutableStateOf(CsqttConstants.VkAuth.MODE_CALLS) }
     var vkHash1 by rememberSaveable { mutableStateOf("") }
@@ -177,14 +179,6 @@ fun V2SettingsScreen(
     var showTurnTransportGeneralDialog by rememberSaveable { mutableStateOf(false) }
     var showTurnTransportDetailDialog by rememberSaveable { mutableStateOf<String?>(null) }
     var showAutoPauseInfoDialog by rememberSaveable { mutableStateOf(false) }
-    var showWifiNetworkListDialog by rememberSaveable { mutableStateOf(false) }
-    var showBatterySaverInfoDialog by rememberSaveable { mutableStateOf(false) }
-    val batterySaverMode by settingsStore.batterySaverMode.collectAsStateWithLifecycle(
-        initialValue = com.csqtt.client.BatterySaver.DEFAULT_MODE,
-    )
-    val batterySaverPercent by settingsStore.batterySaverPercent.collectAsStateWithLifecycle(
-        initialValue = com.csqtt.client.BatterySaver.DEFAULT_PERCENT,
-    )
     var showExtraWorkersInfoDialog by rememberSaveable { mutableStateOf(false) }
     var showTurnSubnetsDialog by rememberSaveable { mutableStateOf(false) }
     var showAutoJsRiskDialog by remember { mutableStateOf(false) }
@@ -222,7 +216,6 @@ fun V2SettingsScreen(
         com.csqtt.client.ui.legacy.utils.parseCsqttLink(tunnelAuthSettings.csqttLink)
     }
     val linkHashes = parsedCsqttLink?.hashes.orEmpty()
-    val linkHashesRemoved by settingsStore.linkHashesRemoved.collectAsStateWithLifecycle(initialValue = emptySet())
     val linkVkAccessToken = parsedCsqttLink?.vkAccessToken.orEmpty()
     val linkTokenActive = participantMode && linkVkAccessToken.isNotEmpty()
 
@@ -239,6 +232,7 @@ fun V2SettingsScreen(
     } else {
         vkAuthMode
     }
+    val workspace = effectiveVkAuthMode == CsqttConstants.VkAuth.MODE_WORKSPACE
     val accountAutoJsMode = effectiveVkAuthMode == CsqttConstants.VkAuth.MODE_AUTO_JS
     val autoHashMode = accountAutoJsMode || (
         effectiveHashMode != null && effectiveHashMode != CsqttConstants.VkAutoHash.MODE_MANUAL
@@ -251,9 +245,9 @@ fun V2SettingsScreen(
         listOf("Ручной", "Авто API", "Авто ВК")
     }
     val workModeOptions = if (participantMode && linkHashes.isNotEmpty()) {
-        listOf("Капча", "Авто")
+        listOf("Капча", "Авто", "VK Workspace")
     } else {
-        listOf("Капча", "Авто", "Авто ВК")
+        listOf("Капча", "Авто", "Авто ВК", "VK Workspace")
     }
 
     fun hashModeKey(label: String): String = when (label) {
@@ -269,12 +263,14 @@ fun V2SettingsScreen(
     }
 
     fun workModeKey(label: String): String = when (label) {
+        "VK Workspace" -> CsqttConstants.VkAuth.MODE_WORKSPACE
         "Авто" -> CsqttConstants.VkAuth.MODE_CALLS
         "Авто ВК" -> CsqttConstants.VkAuth.MODE_AUTO_JS
         else -> CsqttConstants.VkAuth.MODE_CAPTCHA
     }
 
     fun workModeLabel(mode: String): String = when (mode) {
+        CsqttConstants.VkAuth.MODE_WORKSPACE -> "VK Workspace"
         CsqttConstants.VkAuth.MODE_CALLS -> "Авто"
         CsqttConstants.VkAuth.MODE_AUTO_JS -> "Авто ВК"
         else -> "Капча"
@@ -335,7 +331,7 @@ fun V2SettingsScreen(
     }
 
     LaunchedEffect(initialized, participantMode, linkHashes, linkTokenActive, vkAuthMode, savedHashMode) {
-        if (!initialized || !participantMode) return@LaunchedEffect
+        if (!initialized || !participantMode || vkAuthMode == CsqttConstants.VkAuth.MODE_WORKSPACE) return@LaunchedEffect
         when {
             linkHashes.isNotEmpty() && vkAuthMode == CsqttConstants.VkAuth.MODE_AUTO_JS ->
                 applyWorkMode(CsqttConstants.VkAuth.MODE_CALLS)
@@ -364,7 +360,7 @@ fun V2SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(V2Spacing.Sm),
         ) {
             V2HeroCard(
-                title = "CSQTT-Rebirtch",
+                title = "CSQTTR",
                 version = version,
                 showGithub = true,
                 onGithubClick = {
@@ -386,22 +382,22 @@ fun V2SettingsScreen(
                 V2PillButton(
                     text = "Владелец",
                     onClick = {
-                        if (participantMode) {
-                            scope.launch { settingsStore.saveCsqttLinkMode(false) }
+                        if (!ownerMode) {
+                            scope.launch { settingsStore.saveUiOwnerMode(true) }
                         }
                     },
-                    style = if (participantMode) V2PillStyle.Outline else V2PillStyle.Contrast,
+                    style = if (!ownerMode) V2PillStyle.Outline else V2PillStyle.Contrast,
                     modifier = Modifier.weight(1f),
                     height = 44.dp,
                 )
                 V2PillButton(
                     text = "Участник",
                     onClick = {
-                        if (!participantMode) {
-                            scope.launch { settingsStore.saveCsqttLinkMode(true) }
+                        if (ownerMode) {
+                            scope.launch { settingsStore.saveUiOwnerMode(false) }
                         }
                     },
-                    style = if (participantMode) V2PillStyle.Contrast else V2PillStyle.Outline,
+                    style = if (!ownerMode) V2PillStyle.Contrast else V2PillStyle.Outline,
                     modifier = Modifier.weight(1f),
                     height = 44.dp,
                 )
@@ -409,29 +405,27 @@ fun V2SettingsScreen(
 
             if (participantMode) {
                 if (linkHashes.isNotEmpty()) {
-                    // the owner's hashes (never shown) plus the participant's own, edited in one sheet
-                    V2ActionSetting(
-                        title = "VK хеши",
-                        action = "От владельца: ${linkHashes.count { it !in linkHashesRemoved }} · свои: $filledHashCount",
-                        onAction = { showHashesDialog = true },
-                    )
+                    V2SettingRow(title = "VK хеши получены: ${linkHashes.size}")
                 } else if (linkTokenActive) {
                     V2SettingRow(title = "VK токен активен")
                 }
             }
-            V2SwitchSetting(
-                title = "Показывать вкладку «Логи»",
-                checked = participantShowLogs,
-                onCheckedChange = { checked ->
-                    scope.launch { settingsStore.saveParticipantShowLogs(checked) }
-                },
-            )
+
+            if (!ownerMode) {
+                V2SwitchSetting(
+                    title = "Логи участника",
+                    checked = participantShowLogs,
+                    onCheckedChange = { checked ->
+                        scope.launch { settingsStore.saveParticipantShowLogs(checked) }
+                    },
+                )
+            }
 
             if (effectiveVkAuthMode != CsqttConstants.VkAuth.MODE_AUTO_JS) {
                 V2SwitchSetting(
                     title = "Экстра потоки",
                     checked = extraWorkers,
-                    enabled = true,
+                    enabled = !tunnelRunning,
                     onCheckedChange = { checked ->
                         scope.launch { settingsStore.saveExtraWorkers(checked) }
                     },
@@ -439,7 +433,7 @@ fun V2SettingsScreen(
                 )
             }
             // Режим хешей + под-действие (соединять только для ручных хешей)
-            if (hashSettingsLoaded && (!participantMode || linkHashes.isEmpty())) {
+            if (!workspace && hashSettingsLoaded && (!participantMode || linkHashes.isEmpty())) {
                 val showHashSubAction = !participantMode || !linkTokenActive
                 val joinWithManualHashes = !autoHashMode && showHashSubAction
 
@@ -465,7 +459,7 @@ fun V2SettingsScreen(
                                 modifier = Modifier.weight(1f),
                                 style = MaterialTheme.typography.bodyLarge.copy(
                                     fontFamily = V2BodyFamily,
-                                    fontWeight = FontWeight.Normal,
+                                    fontWeight = FontWeight.SemiBold,
                                     fontSize = 15.sp,
                                 ),
                                 color = colors.textPrimary,
@@ -512,7 +506,7 @@ fun V2SettingsScreen(
                                 modifier = Modifier.weight(1f),
                                 style = MaterialTheme.typography.bodyLarge.copy(
                                     fontFamily = V2BodyFamily,
-                                    fontWeight = FontWeight.Normal,
+                                    fontWeight = FontWeight.SemiBold,
                                     fontSize = 15.sp,
                                 ),
                                 color = colors.textPrimary,
@@ -521,7 +515,7 @@ fun V2SettingsScreen(
                                 text = if (filledHashCount > 0) "Заполнено: $filledHashCount" else "Настроить",
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontFamily = V2BodyFamily,
-                                    fontWeight = FontWeight.Normal,
+                                    fontWeight = FontWeight.SemiBold,
                                     fontSize = 14.sp,
                                 ),
                                 color = colors.textSecondary,
@@ -556,7 +550,7 @@ fun V2SettingsScreen(
                                 modifier = Modifier.weight(1f),
                                 style = MaterialTheme.typography.bodyLarge.copy(
                                     fontFamily = V2BodyFamily,
-                                    fontWeight = FontWeight.Normal,
+                                    fontWeight = FontWeight.SemiBold,
                                     fontSize = 15.sp,
                                 ),
                                 color = colors.textPrimary,
@@ -603,7 +597,7 @@ fun V2SettingsScreen(
                                         modifier = Modifier.weight(1f),
                                         style = MaterialTheme.typography.bodyLarge.copy(
                                             fontFamily = V2BodyFamily,
-                                            fontWeight = FontWeight.Normal,
+                                            fontWeight = FontWeight.Bold,
                                             fontSize = 16.sp,
                                         ),
                                         color = colors.textPrimary,
@@ -644,7 +638,7 @@ fun V2SettingsScreen(
                                         modifier = Modifier.weight(1f),
                                         style = MaterialTheme.typography.bodyLarge.copy(
                                             fontFamily = V2BodyFamily,
-                                            fontWeight = FontWeight.Normal,
+                                            fontWeight = FontWeight.Bold,
                                             fontSize = 16.sp,
                                         ),
                                         color = colors.textPrimary,
@@ -653,7 +647,7 @@ fun V2SettingsScreen(
                                         text = "Войти",
                                         style = MaterialTheme.typography.labelMedium.copy(
                                             fontFamily = V2BodyFamily,
-                                            fontWeight = FontWeight.Normal,
+                                            fontWeight = FontWeight.Bold,
                                             fontSize = 15.sp,
                                         ),
                                         color = colors.textSecondary,
@@ -676,6 +670,7 @@ fun V2SettingsScreen(
                 title = "Режим работы",
                 value = workModeLabel(effectiveVkAuthMode),
                 options = workModeOptions,
+                enabled = !tunnelBusy,
                 onTitleInfo = { showWorkModeGeneralDialog = true },
                 onInfo = { label -> showWorkModeDetailDialog = workModeKey(label) },
                 onSelected = { label -> requestWorkMode(workModeKey(label)) },
@@ -709,16 +704,30 @@ fun V2SettingsScreen(
                 onInfo = { label -> showTurnTransportDetailDialog = transportKey(label) },
                 onSelected = { label -> requestTurnTransport(transportKey(label)) },
             )
+
             if (turnTransport == CsqttConstants.Tunnel.TURN_TRANSPORT_TCP_TLS) {
-                V2SwitchSetting(title = "Gooby", checked = goobyEnabled,
-                    enabled = !tunnelRunning && !tunnelStarting && !tunnelStopping,
-                    onCheckedChange = { enabled -> scope.launch { settingsStore.saveGoobyEnabled(enabled, forProfile = activeProfile) } })
-                if (goobyEnabled) V2DropdownSetting(
-                    title = "Стратегия Gooby", value = com.csqtt.client.GoobyPolicy.strategyLabel(goobyStrategy),
-                    options = com.csqtt.client.GoobyPolicy.strategies.map { it.second },
-                    enabled = !tunnelRunning && !tunnelStarting && !tunnelStopping,
-                    onSelected = { label -> scope.launch { settingsStore.saveGoobyStrategy(com.csqtt.client.GoobyPolicy.strategies.first { it.second == label }.first, forProfile = activeProfile) } },
-                )
+                V2SettingRow(title = "Gooby", enabled = !tunnelBusy) {
+                    com.csqtt.client.ui.v2.components.V2Switch(
+                        checked = goobyEnabled,
+                        enabled = !tunnelBusy,
+                        modifier = Modifier.testTag("gooby-switch"),
+                        onCheckedChange = { enabled ->
+                            scope.launch { settingsStore.saveGoobyEnabled(enabled, forProfile = activeProfile) }
+                        },
+                    )
+                }
+                if (goobyEnabled) {
+                    V2DropdownSetting(
+                        title = "Стратегия Gooby",
+                        value = GoobyPolicy.strategyLabel(goobyStrategy),
+                        options = GoobyPolicy.strategies.map { it.second },
+                        enabled = !tunnelBusy,
+                        onSelected = { label ->
+                            val strategy = GoobyPolicy.strategies.first { it.second == label }.first
+                            scope.launch { settingsStore.saveGoobyStrategy(strategy, forProfile = activeProfile) }
+                        },
+                    )
+                }
             }
 
             if (effectiveVkAuthMode == CsqttConstants.VkAuth.MODE_CAPTCHA) {
@@ -799,42 +808,25 @@ fun V2SettingsScreen(
                 },
             )
 
-            V2ActionSetting(
-                title = com.csqtt.client.WifiCopy.TITLE,
-                action = if (autoPauseOnWifi) "Настроить" else "Выключена",
-                onAction = { showWifiNetworkListDialog = true },
-            )
-
-            val saverModes = com.csqtt.client.BatterySaver.MODES
-            V2DropdownSetting(
-                title = com.csqtt.client.BatterySaver.TITLE,
-                value = saverModes.firstOrNull { it.first == batterySaverMode }?.second ?: saverModes.first().second,
-                options = saverModes.map { it.second },
-                onSelected = { label ->
-                    saverModes.firstOrNull { it.second == label }?.let { (mode, _) ->
-                        scope.launch { settingsStore.saveBatterySaverMode(mode) }
-                    }
+            V2SwitchSetting(
+                title = "Автопауза при Wi-Fi",
+                checked = autoPauseOnWifi,
+                onCheckedChange = { checked ->
+                    scope.launch { settingsStore.saveAutoPauseOnWifi(checked) }
                 },
-                onTitleInfo = { showBatterySaverInfoDialog = true },
+                onInfoClick = { showAutoPauseInfoDialog = true },
             )
-
-            // the level counts only in «Свой уровень»; «Авто» follows the phone's battery saver, so it is shown greyed
-            if (batterySaverMode != com.csqtt.client.BatterySaver.MODE_OFF) {
-                val choices = (com.csqtt.client.BatterySaver.PERCENT_CHOICES + batterySaverPercent).distinct().sorted()
-                V2DropdownSetting(
-                    title = com.csqtt.client.BatterySaver.LEVEL_TITLE,
-                    value = "≤ $batterySaverPercent %",
-                    enabled = batterySaverMode == com.csqtt.client.BatterySaver.MODE_LEVEL,
-                    options = choices.map { "≤ $it %" },
-                    onSelected = { label ->
-                        choices.firstOrNull { "≤ $it %" == label }?.let { percent ->
-                            scope.launch { settingsStore.saveBatterySaverPercent(percent) }
-                        }
-                    },
-                )
-            }
 
             V2SettingsSection("Приложение")
+
+            V2SwitchSetting(
+                title = "Логи",
+                checked = loggingEnabled,
+                onCheckedChange = { checked ->
+                    TunnelManager.isLoggingEnabled = checked
+                    scope.launch { settingsStore.saveLoggingEnabled(checked) }
+                },
+            )
 
             V2DropdownSetting(
                 title = "Тема оформления",
@@ -851,17 +843,6 @@ fun V2SettingsScreen(
                         else -> CsqttConstants.Theme.MODE_SYSTEM
                     }
                     scope.launch { settingsStore.saveThemeMode(mode) }
-                },
-            )
-
-            V2DropdownSetting(
-                title = "Дизайн",
-                value = "Новый",
-                options = listOf("Классический", "Новый"),
-                onSelected = { label ->
-                    if (label == "Классический") {
-                        scope.launch { settingsStore.saveUiDesign(CsqttConstants.Theme.DESIGN_CLASSIC) }
-                    }
                 },
             )
 
@@ -894,9 +875,6 @@ fun V2SettingsScreen(
 
     if (showHashesDialog) {
         V2HashesDialog(
-            ownerHashes = if (participantMode) linkHashes else emptyList(),
-            removedOwnerHashes = linkHashesRemoved,
-            onRemovedOwnerHashesChange = { removed -> scope.launch { settingsStore.saveLinkHashesRemoved(removed) } },
             hash1 = vkHash1,
             hash2 = vkHash2,
             hash3 = vkHash3,
@@ -987,18 +965,8 @@ fun V2SettingsScreen(
     showWorkModeDetailDialog?.let { mode ->
         V2WorkModeInfoDialog(mode = mode, onDismiss = { showWorkModeDetailDialog = null })
     }
-    if (showBatterySaverInfoDialog) {
-        com.csqtt.client.ui.v2.dialogs.V2BatterySaverInfoDialog(onDismiss = { showBatterySaverInfoDialog = false })
-    }
-
     if (showAutoPauseInfoDialog) {
         V2WifiAutoPauseInfoDialog(onDismiss = { showAutoPauseInfoDialog = false })
-    }
-    if (showWifiNetworkListDialog) {
-        V2WifiNetworkListDialog(
-            settingsStore = settingsStore,
-            onDismiss = { showWifiNetworkListDialog = false },
-        )
     }
     if (showExtraWorkersInfoDialog) {
         V2ExtraWorkersInfoDialog(onDismiss = { showExtraWorkersInfoDialog = false })
@@ -1057,7 +1025,7 @@ private fun V2SettingsSection(title: String) {
         text = title,
         style = MaterialTheme.typography.labelMedium.copy(
             fontFamily = V2BodyFamily,
-            fontWeight = FontWeight.Normal,
+            fontWeight = FontWeight.ExtraBold,
             fontSize = 12.sp,
             letterSpacing = 1.sp,
         ),

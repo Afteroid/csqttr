@@ -3,9 +3,9 @@
 <!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -->
 
 <resources>
-    <color name="ic_launcher_background">#1E1E1E</color>
+    <color name="ic_launcher_background">#89D886</color>
     <color name="tv_banner_background">#101927</color>
-    <color name="app_background">#FBF8FF</color>
+    <color name="app_background">#F7FBF4</color>
 
     <!-- Google Pixel / Material You Widget Styling - Light Theme fallbacks -->
     <color name="widget_card_background">#FAF8F4</color>

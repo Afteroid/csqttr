@@ -21,6 +21,35 @@ const VK_CONNECT_CLIENT_ID: &str = "8093730";
 const VK_CALLS_API_HOST: &str = "api.vk.me";
 const VK_CALLS_API_VERSION: &str = "5.276";
 
+/// Where the TURN allocation comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VkProvider {
+    /// The original VK Calls join-link flow (requires `--vk`).
+    Calls,
+    /// VK Teams / Workspace guest flow (does not use `--vk`).
+    Workspace,
+}
+
+impl VkProvider {
+    pub fn parse(value: &str) -> Result<Self> {
+        let normalized = value.trim().to_ascii_lowercase().replace('-', "_");
+        match normalized.as_str() {
+            "" | "vk_calls" | "vkcalls" | "calls" => Ok(Self::Calls),
+            "vk_workspace" | "vkworkspace" | "workspace" | "teams" => Ok(Self::Workspace),
+            other => bail!(
+                "[КЛИЕНТ] Неизвестный provider: {other} (ожидается vk_calls или vk_workspace)"
+            ),
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Calls => "vk_calls",
+            Self::Workspace => "vk_workspace",
+        }
+    }
+}
+
 #[derive(Clone)]
 struct VkCredentials {
     client_id: Arc<str>,
@@ -112,6 +141,7 @@ impl std::fmt::Display for VkRateLimitError {
 impl std::error::Error for VkRateLimitError {}
 
 pub struct VkAuth {
+    provider: VkProvider,
     mode: Arc<str>,
     auto_js: Option<Arc<CredentialBroker>>,
     profile: Profile,
@@ -130,6 +160,7 @@ struct LegacyAttempt<'a> {
 
 impl VkAuth {
     pub fn new(
+        provider: VkProvider,
         mode: &str,
         profile: Profile,
         client_ids: &[String],
@@ -144,6 +175,7 @@ impl VkAuth {
             "vkcalls"
         };
         Self {
+            provider,
             mode: Arc::from(mode),
             auto_js,
             profile,
@@ -155,6 +187,9 @@ impl VkAuth {
     }
 
     pub fn client_ids(&self) -> String {
+        if self.provider == VkProvider::Workspace {
+            return "VK Teams guest".to_owned();
+        }
         self.credentials
             .iter()
             .map(|value| value.client_id.as_ref())
@@ -163,6 +198,9 @@ impl VkAuth {
     }
 
     pub async fn get_credentials(&self, link: &str, stream_id: usize) -> Result<TurnCredentials> {
+        if self.provider == VkProvider::Workspace {
+            return crate::teams::fetch_credentials(&self.profile, stream_id).await;
+        }
         if self.mode.as_ref() == "auto_js" {
             let credential_id = stream_id / 100;
             let auto_js_result = match self.auto_js.as_ref() {
@@ -914,7 +952,7 @@ fn vk_error_message(error: &Value) -> &str {
         .unwrap_or_default()
 }
 
-fn check_ok_error(response: &Value) -> Result<()> {
+pub(crate) fn check_ok_error(response: &Value) -> Result<()> {
     let code = error_code(response.get("error_code"));
     if code != 0 {
         let message = vk_error_message(response).to_owned();

@@ -1,11 +1,11 @@
 package com.csqtt.client.ui.v2.components
 
-import com.csqtt.client.ui.v2.design.V2TextSizes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -33,7 +33,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,14 +41,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.ui.semantics.Role
-import kotlinx.coroutines.delay
 import com.csqtt.client.ui.v2.design.V2BodyFamily
 import com.csqtt.client.ui.v2.design.V2Shapes
 import com.csqtt.client.ui.v2.design.V2Sizes
@@ -70,13 +65,13 @@ fun V2SettingRow(
         color = colors.bottomSurface,
         shape = V2Shapes.Row,
         borderColor = null,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
         onClick = onClick,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = LocalV2AdaptiveMetrics.current.rowHeight),
+                .heightIn(min = 52.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -85,8 +80,8 @@ fun V2SettingRow(
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyLarge.copy(
                     fontFamily = V2BodyFamily,
-                    fontWeight = FontWeight.Normal,
-                    fontSize = V2TextSizes.Body,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 15.sp,
                 ),
                 color = if (enabled) colors.textPrimary else colors.textMuted,
             )
@@ -95,7 +90,7 @@ fun V2SettingRow(
     }
 }
 
-/** Stored values appear immediately; only a user toggle animates. */
+/** Custom sleek matte switch with spring physics */
 @Composable
 fun V2Switch(
     checked: Boolean,
@@ -104,33 +99,24 @@ fun V2Switch(
     enabled: Boolean = true,
 ) {
     val colors = V2Theme.colors
-    val light = colors.background.luminance() > 0.5f
-    var userToggle by remember { mutableStateOf(false) }
-    LaunchedEffect(checked, userToggle) {
-        if (userToggle) { delay(300); userToggle = false }
-    }
     val thumbOffset by animateFloatAsState(
-        targetValue = if (checked) 22f else 0f,
-        animationSpec = if (userToggle) spring(dampingRatio = 0.8f, stiffness = 500f) else androidx.compose.animation.core.snap(),
+        targetValue = if (checked) 20f else 0f,
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = 500f),
         label = "v2-switch-thumb",
     )
     val trackColor by animateColorAsState(
-        animationSpec = if (userToggle) androidx.compose.animation.core.tween(180) else androidx.compose.animation.core.snap(),
         targetValue = when {
-            !enabled && checked -> colors.accent.copy(alpha = 0.65f)
-            !enabled -> if(light) Color(0xFFE0E3E8) else colors.textSecondary.copy(alpha = 0.28f)
-            checked -> colors.accent
-            else -> if(light) Color(0xFFE0E3E8) else colors.textSecondary.copy(alpha = 0.28f)
+            !enabled -> colors.field
+            checked -> colors.contrast
+            else -> colors.field
         },
         label = "v2-switch-track",
     )
     val thumbColor by animateColorAsState(
-        animationSpec = if (userToggle) androidx.compose.animation.core.tween(180) else androidx.compose.animation.core.snap(),
         targetValue = when {
-            !enabled && checked -> Color.White.copy(alpha = 0.85f)
             !enabled -> colors.textMuted
-            checked -> Color.White
-            else -> if(light) Color(0xFF626B78) else colors.textSecondary
+            checked -> colors.onContrast
+            else -> colors.textSecondary
         },
         label = "v2-switch-thumb-color",
     )
@@ -141,21 +127,21 @@ fun V2Switch(
             .height(28.dp)
             .clip(V2Shapes.Pill)
             .background(trackColor)
-            .border(1.dp, if(checked) colors.accent else colors.textSecondary.copy(alpha = 0.6f), V2Shapes.Pill)
             .toggleable(
                 value = checked,
                 role = Role.Switch,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 enabled = enabled,
-            ) { userToggle = true; onCheckedChange(it) }
-            .padding(4.dp),
+                onValueChange = onCheckedChange,
+            )
+            .padding(3.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
         Box(
             modifier = Modifier
                 .offset(x = thumbOffset.dp)
-                .size(18.dp)
+                .size(22.dp)
                 .clip(CircleShape)
                 .background(thumbColor),
         )
@@ -171,7 +157,7 @@ fun V2SwitchSetting(
     enabled: Boolean = true,
     onInfoClick: (() -> Unit)? = null,
 ) {
-    V2SettingRow(title = title, modifier = modifier, enabled = enabled, onClick = { if(enabled) onCheckedChange(!checked) }) {
+    V2SettingRow(title = title, modifier = modifier, enabled = enabled) {
         if (onInfoClick != null) {
             V2SquareIconButton(
                 icon = Icons.AutoMirrored.Filled.HelpOutline,
@@ -234,8 +220,8 @@ fun V2DropdownPill(
                     text = value,
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = V2BodyFamily,
-                        fontWeight = FontWeight.Normal,
-                        fontSize = V2TextSizes.Body,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -259,7 +245,7 @@ fun V2DropdownPill(
                             option,
                             style = MaterialTheme.typography.bodyMedium.copy(
                                 fontFamily = V2BodyFamily,
-                                fontWeight = FontWeight.Normal,
+                                fontWeight = FontWeight.SemiBold,
                             ),
                         )
                     },
@@ -352,8 +338,8 @@ fun V2ActionSetting(
                 text = action,
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontFamily = V2BodyFamily,
-                    fontWeight = FontWeight.Normal,
-                    fontSize = V2TextSizes.Body,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp,
                 ),
                 color = if (accent) colors.contrast else colors.textSecondary,
             )

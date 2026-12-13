@@ -1,6 +1,5 @@
 package com.csqtt.client.ui.v2.dialogs
 
-import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -19,12 +18,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.csqtt.client.SettingsStore
-import com.csqtt.client.showRaisedToast
 import com.csqtt.client.ui.legacy.utils.parseCsqttLink
 import com.csqtt.client.ui.v2.components.V2Card
 import com.csqtt.client.ui.v2.components.V2DialogContainer
@@ -36,7 +33,6 @@ import com.csqtt.client.ui.v2.design.V2DisplayFamily
 import com.csqtt.client.ui.v2.design.V2Shapes
 import com.csqtt.client.ui.v2.design.V2Spacing
 import com.csqtt.client.ui.v2.design.V2Theme
-import com.csqtt.client.ui.v2.screens.connection.IMPORT_NO_PASSWORD
 import com.csqtt.client.ui.v2.screens.connection.endpoint
 import com.csqtt.client.ui.v2.screens.connection.knownProfileEndpoints
 import com.csqtt.client.ui.v2.screens.connection.saveImportedLink
@@ -53,7 +49,6 @@ fun V2BrowserImportDialog(
 ) {
     val colors = V2Theme.colors
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
     val link = remember(rawLink) { parseCsqttLink(rawLink) }
 
     var profileName by rememberSaveable(rawLink) {
@@ -83,13 +78,7 @@ fun V2BrowserImportDialog(
         busy = true
         scope.launch {
             val finalName = profileName.trim().ifBlank { link.host }
-            // a link without a tunnel password (the parser allows one) saves nothing: say so, stay on this profile
-            if (!settingsStore.saveImportedLink(slot, rawLink, finalName)) {
-                busy = false
-                context.showRaisedToast(IMPORT_NO_PASSWORD, Toast.LENGTH_SHORT)
-                onDismiss()
-                return@launch
-            }
+            settingsStore.saveImportedLink(slot, rawLink, finalName)
             settingsStore.saveActiveProfile(slot)
             busy = false
             onImported(slot, finalName)
@@ -131,7 +120,7 @@ fun V2BrowserImportDialog(
                     text = "Название профиля",
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = V2DisplayFamily,
-                        fontWeight = FontWeight.Normal,
+                        fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
                     ),
                     color = colors.textSecondary,
@@ -168,7 +157,7 @@ fun V2BrowserImportDialog(
                             text = "${link.host}:${link.port}",
                             style = MaterialTheme.typography.bodyMedium.copy(
                                 fontFamily = V2BodyFamily,
-                                fontWeight = FontWeight.Normal,
+                                fontWeight = FontWeight.Bold,
                             ),
                             color = colors.textPrimary,
                         )
@@ -191,7 +180,7 @@ fun V2BrowserImportDialog(
                                 text = "${link.power}",
                                 style = MaterialTheme.typography.bodyMedium.copy(
                                     fontFamily = V2BodyFamily,
-                                    fontWeight = FontWeight.Normal,
+                                    fontWeight = FontWeight.Bold,
                                 ),
                                 color = colors.accent,
                             )
@@ -215,7 +204,7 @@ fun V2BrowserImportDialog(
                                 text = "${link.hashes.size}",
                                 style = MaterialTheme.typography.bodyMedium.copy(
                                     fontFamily = V2BodyFamily,
-                                    fontWeight = FontWeight.Normal,
+                                    fontWeight = FontWeight.Bold,
                                 ),
                                 color = colors.accent,
                             )
@@ -238,7 +227,7 @@ fun V2BrowserImportDialog(
                             text = if (targetSlot != null) "Новый" else "—",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = V2DisplayFamily,
-                                fontWeight = FontWeight.Normal,
+                                fontWeight = FontWeight.Bold,
                             ),
                             color = colors.textPrimary,
                         )

@@ -42,10 +42,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.csqtt.client.WorkerCountPolicy
 import com.csqtt.client.CsqttConstants
 import com.csqtt.client.SettingsStore
-import kotlinx.coroutines.flow.first
 import com.csqtt.client.TunnelManager
 import com.csqtt.client.defaultProfileName
 import com.csqtt.client.showRaisedToast
@@ -61,6 +59,7 @@ import com.csqtt.client.ui.v2.design.V2Theme
 import com.csqtt.client.ui.v2.dialogs.V2WorkersInfoDialog
 import kotlinx.coroutines.launch
 
+private val CONNECTION_PASSWORD_REGEX = Regex("^[a-zA-Z0-9_.!?:#/-]+$")
 
 /**
  * Profile editor dialog, styled to the unified V2 design system.
@@ -88,16 +87,12 @@ fun V2EditProfileModal(
     var portInput by rememberSaveable(profile) { mutableStateOf("") }
     var passwordInput by rememberSaveable(profile) { mutableStateOf("") }
     var passwordUnreadable by rememberSaveable(profile) { mutableStateOf(false) }
-    var passwordVisible by remember(profile) { mutableStateOf(false) }
-    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
-        passwordVisible = false
-    }
+    var passwordVisible by rememberSaveable(profile) { mutableStateOf(false) }
     var workers by rememberSaveable(profile) { mutableFloatStateOf(10f) }
     var linkInput by rememberSaveable(profile) { mutableStateOf("") }
     var participantMode by rememberSaveable(profile) { mutableStateOf(false) }
     var subscriptionTitle by rememberSaveable(profile) { mutableStateOf("") }
     var subscriptionPower by rememberSaveable(profile) { mutableIntStateOf(0) }
-    var profileWorkerMaximum by rememberSaveable(profile) { mutableIntStateOf(CsqttConstants.Tunnel.DEFAULT_MAX_WORKERS) }
 
     var peerError by remember { mutableStateOf(false) }
     var portError by remember { mutableStateOf(false) }
@@ -110,7 +105,7 @@ fun V2EditProfileModal(
     val serverWorkers by TunnelManager.serverAssignedWorkers.collectAsStateWithLifecycle()
     val workersLocked = tunnelRunning && profile == activeProfile
     val fixedWorkers = serverWorkers.takeIf { workersLocked && it in 3..100 }
-    val workersCap = subscriptionPower.takeIf { it in 10..100 }?.coerceAtMost(profileWorkerMaximum) ?: profileWorkerMaximum
+    val workersCap = subscriptionPower.takeIf { it in 10..100 } ?: CsqttConstants.Tunnel.MAX_WORKERS
 
     fun deleteProfile() {
         scope.launch {
@@ -121,11 +116,9 @@ fun V2EditProfileModal(
     }
 
     LaunchedEffect(profile) {
-        if (loaded) return@LaunchedEffect
         val snapshot = settingsStore.readProfileConnectionSettings(profile)
-        val configuredAuthMode = SettingsStore(context, readOnlyProfile = profile).vkAuthMode.first()
-        profileWorkerMaximum = com.csqtt.client.WorkerCountPolicy.defaultMaximum(snapshot.extraWorkers && configuredAuthMode != "auto_js")
-        val cap = snapshot.subscriptionPower.takeIf { it in 10..100 }?.coerceAtMost(profileWorkerMaximum) ?: profileWorkerMaximum
+        val cap = snapshot.subscriptionPower.takeIf { it in 10..100 }
+            ?: CsqttConstants.Tunnel.MAX_WORKERS
         subscriptionTitle = snapshot.subscriptionTitle
         subscriptionPower = snapshot.subscriptionPower
         peerInput = snapshot.peer
@@ -133,7 +126,7 @@ fun V2EditProfileModal(
         passwordInput = snapshot.connectionPassword
         passwordUnreadable = snapshot.connectionPasswordState ==
             com.csqtt.client.StoredSecretState.Unreadable
-        workers = com.csqtt.client.WorkerCountPolicy.normalize(snapshot.workersPerHash, cap).toFloat()
+        workers = snapshot.workersPerHash.toFloat().coerceIn(5f, cap.toFloat())
         linkInput = snapshot.csqttLink
         participantMode = snapshot.csqttLinkMode
         if (snapshot.csqttLinkMode) {
@@ -160,7 +153,7 @@ fun V2EditProfileModal(
 
             peerError = host.isBlank()
             portError = port == null || port !in 1..65535
-            passwordError = !com.csqtt.client.ui.legacy.utils.isValidTunnelPassword(password)
+            passwordError = !password.matches(CONNECTION_PASSWORD_REGEX)
 
             if (peerError || portError || passwordError) return
 
@@ -199,7 +192,7 @@ fun V2EditProfileModal(
 
             peerError = peer.isBlank()
             portError = port == null || port !in 1..65535
-            passwordError = !com.csqtt.client.ui.legacy.utils.isValidTunnelPassword(password)
+            passwordError = !password.matches(CONNECTION_PASSWORD_REGEX)
 
             if (peerError || portError || passwordError) return
 
@@ -252,19 +245,42 @@ fun V2EditProfileModal(
                     V2PillButton(
                         text = "Сохранить",
                         onClick = { save() },
-                        enabled = loaded,
                         style = V2PillStyle.Contrast,
                         modifier = Modifier.weight(1f),
                         height = 50.dp,
                     )
                 }
                 if (!isNew) {
-                    V2PillButton(
-                        text = "Удалить профиль", icon = Icons.Filled.Delete,
-                        onClick = { showDeleteConfirm = true }, enabled = loaded,
-                        style = V2PillStyle.Danger, modifier = Modifier.fillMaxWidth(),
-                        height = 44.dp,
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(V2Shapes.Pill)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { showDeleteConfirm = true },
+                            )
+                            .padding(vertical = 10.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Delete,
+                            contentDescription = null,
+                            tint = colors.error,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Удалить профиль",
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontFamily = V2DisplayFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                            ),
+                            color = colors.error,
+                        )
+                    }
                 }
             }
         },
@@ -380,11 +396,19 @@ fun V2EditProfileModal(
                 Text(
                     text = if (passwordVisible) "Скрыть пароль" else "Показать пароль",
                     style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.Normal,
+                    fontWeight = FontWeight.Bold,
                     color = colors.textSecondary,
                 )
             }
 
+            V2PowerSlider(
+                value = workers,
+                maximum = workersCap.toFloat(),
+                enabled = !workersLocked,
+                onValueChange = { workers = it },
+                onInfo = { showWorkersInfoDialog = true },
+                fixedWorkers = fixedWorkers,
+            )
         }
     }
 

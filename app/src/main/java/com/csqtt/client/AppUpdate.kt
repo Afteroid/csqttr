@@ -22,6 +22,7 @@ private const val GITHUB_TAGS_URL = CsqttConstants.Update.GITHUB_TAGS_URL
 private const val GITHUB_TAG_TREE_URL_PREFIX = CsqttConstants.Update.GITHUB_TAG_TREE_URL_PREFIX
 private const val GITHUB_API_RATE_LIMIT_FALLBACK_MS = CsqttConstants.Timeouts.UPDATE_RATE_LIMIT_COOLDOWN_MS
 private val VERSION_NUMBER_REGEX = CsqttConstants.Patterns.VERSION_NUMBER
+private val STABLE_RELEASE_TAG = Regex("[vV]?\\d+\\.\\d+\\.\\d+")
 
 @Volatile
 private var githubApiCooldownUntilMs = 0L
@@ -46,14 +47,7 @@ suspend fun fetchLatestReleaseInfo(localVersion: String? = null): AppReleaseInfo
     val latestRelease = fetchReleaseFromLatestWebRedirect()
         ?: fetchReleaseFromLatestEndpoint()
         ?: fetchLatestStableReleaseFromList()
-    val latestTag = fetchLatestTagFromList()
-
-    when {
-        latestRelease == null -> latestTag
-        latestTag == null -> latestRelease
-        isNewerVersion(latestRelease.versionTag, latestTag.versionTag) -> latestTag
-        else -> latestRelease
-    }
+    latestRelease ?: fetchLatestTagFromList()
 }
 
 fun isNewerVersion(local: String, remote: String): Boolean {
@@ -104,11 +98,12 @@ private fun fetchLatestTagFromList(): AppReleaseInfo? {
     var bestTag: AppReleaseInfo? = null
     for (i in 0 until tags.length()) {
         val json = tags.optJSONObject(i) ?: continue
-        val tagName = normalizeVersionTag(json.optString("name"))
-        if (tagName.isBlank()) continue
+        val rawTag = json.optString("name")
+        val tagName = normalizeVersionTag(rawTag)
+        if (!STABLE_RELEASE_TAG.matches(tagName)) continue
         val tag = AppReleaseInfo(
             versionTag = tagName,
-            releaseUrl = "$GITHUB_TAG_TREE_URL_PREFIX$tagName",
+            releaseUrl = "$GITHUB_TAG_TREE_URL_PREFIX$rawTag",
             source = RemoteVersionSource.Tag
         )
         if (bestTag == null || isNewerVersion(bestTag.versionTag, tag.versionTag)) {
@@ -146,7 +141,7 @@ private fun fetchReleaseFromLatestWebRedirect(): AppReleaseInfo? {
         if (!location.isNullOrBlank()) {
             val releaseUrl = URL(URL(GITHUB_LATEST_RELEASE_WEB_URL), location).toString()
             val versionTag = extractTagFromReleaseUrl(releaseUrl)
-            if (!versionTag.isNullOrBlank()) {
+            if (versionTag != null && STABLE_RELEASE_TAG.matches(versionTag)) {
                 return AppReleaseInfo(versionTag, releaseUrl, RemoteVersionSource.Release)
             }
         }
@@ -154,8 +149,12 @@ private fun fetchReleaseFromLatestWebRedirect(): AppReleaseInfo? {
         if (responseCode in 200..299) {
             val response = conn.inputStream.bufferedReader().use { it.readText() }
             val versionTag = Regex("/releases/tag/([^\"?#<]+)").find(response)?.groupValues?.getOrNull(1)
-            if (!versionTag.isNullOrBlank()) {
-                return AppReleaseInfo(versionTag, "$GITHUB_RELEASE_TAG_URL_PREFIX$versionTag", RemoteVersionSource.Release)
+            if (versionTag != null && STABLE_RELEASE_TAG.matches(versionTag)) {
+                return AppReleaseInfo(
+                    normalizeVersionTag(versionTag),
+                    "$GITHUB_RELEASE_TAG_URL_PREFIX$versionTag",
+                    RemoteVersionSource.Release,
+                )
             }
         }
 
@@ -248,7 +247,7 @@ private fun noteGitHubApiCooldown(conn: HttpURLConnection, responseCode: Int, re
 private fun JSONObject.toAppReleaseInfo(): AppReleaseInfo? {
     val versionTag = normalizeVersionTag(optString("tag_name"))
     val releaseUrl = optString("html_url").trim()
-    if (versionTag.isBlank() || releaseUrl.isBlank()) return null
+    if (!STABLE_RELEASE_TAG.matches(versionTag) || releaseUrl.isBlank()) return null
     return AppReleaseInfo(versionTag, releaseUrl, RemoteVersionSource.Release)
 }
 

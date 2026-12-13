@@ -12,7 +12,7 @@ import org.junit.Test
 class DesignCompatibilityTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
-    @Test fun bothDesignsShareBatteryPreferencesAndPreserveSelectedConnection() {
+    @Test fun savedClassicDesignOpensRedesignedSettingsAndPreservesConnection() {
         val store = SettingsStore(compose.activity)
         val oldMode = runBlocking { store.batterySaverMode.first() }
         val oldPercent = runBlocking { store.batterySaverPercent.first() }
@@ -23,7 +23,7 @@ class DesignCompatibilityTest {
         try {
             runBlocking {
                 store.saveUpdateCheckIntervalHours(UPDATE_CHECK_NEVER)
-                store.saveUiDesign("v2")
+                store.saveUiDesign(UiDesignPresets.CLASSIC)
                 store.saveUiOwnerMode(false)
                 store.saveParticipantShowLogs(false)
                 store.saveBatterySaverMode("level")
@@ -31,22 +31,13 @@ class DesignCompatibilityTest {
             }
             compose.waitUntil(5000) { compose.onAllNodesWithContentDescription("Настройки").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithContentDescription("Настройки").performClick()
-            compose.onNodeWithText("Новый · 2.5.0").performScrollTo().performClick()
-            compose.onNodeWithText("Классический").performClick()
-            compose.waitUntil(5000) { compose.onAllNodesWithContentDescription("Быстрые настройки").fetchSemanticsNodes().isNotEmpty() }
-            compose.onNodeWithContentDescription("Быстрые настройки").performClick()
-            compose.onNodeWithText(BatterySaver.TITLE).performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText("Свой уровень").assertExists()
-            compose.onNodeWithText("≤ 20 %").assertExists()
-            compose.onNodeWithText("Показывать логи").performScrollTo().performClick()
-            compose.waitUntil(5000) { runBlocking { store.participantShowLogs.first() } }
-            compose.onNodeWithText("Классический").performScrollTo().performClick()
-            compose.onNodeWithText("Новый · 2.5.0").performClick()
-            compose.waitUntil(5000) { runBlocking { store.uiDesign.first() == UiDesignPresets.ORIGINAL_250 } }
-            compose.onNodeWithText(BatterySaver.TITLE).performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText("≤ 20 %").assertExists()
-            compose.onNodeWithText("Показывать вкладку «Логи»").performScrollTo().assertExists()
+            compose.onNodeWithText("Подключение").assertIsDisplayed()
+            compose.onNodeWithText("Дизайн").assertDoesNotExist()
+            compose.onNodeWithText("Классический").assertDoesNotExist()
+            compose.onNodeWithText("Логи участника").performScrollTo().assertExists()
             runBlocking {
+                assertEquals("level", store.batterySaverMode.first())
+                assertEquals(20, store.batterySaverPercent.first())
                 assertEquals(profile, store.activeProfile.first())
                 val after = store.readProfileConnectionSettings(profile)
                 assertEquals(connection.peer, after.peer)

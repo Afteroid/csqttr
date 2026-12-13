@@ -12,7 +12,7 @@ object UiDesignPresets {
     val archivedOptions = listOf(NEW to "Новый", CLASSIC to "Классический")
 
     val options = listOf(
-        ORIGINAL_250 to "Новый · 2.5.0",
+        ORIGINAL_250 to "Новый",
     )
 
     fun normalize(value: String?): String = if (value == SOFT_250) ORIGINAL_250

@@ -44,9 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.csqtt.client.SettingsStore
-import com.csqtt.client.ui.legacy.utils.TUNNEL_PASSWORD_RULE
 import com.csqtt.client.ui.legacy.utils.generate16CharPassword
-import com.csqtt.client.ui.legacy.utils.isValidTunnelPassword
 import com.csqtt.client.ui.v2.components.V2CircleIconButton
 import com.csqtt.client.ui.v2.components.V2PillButton
 import com.csqtt.client.ui.v2.components.V2PillStyle
@@ -79,11 +77,11 @@ fun V2DeploySecretsDialog(
     var passwordsVisible by rememberSaveable { mutableStateOf(false) }
 
     val allowedChars = Regex("^[a-zA-Z0-9]+$")
+    val is16AlphaNum = Regex("^[a-zA-Z0-9]{16}$")
 
     val isWebLoginValid = webLoginInput.isNotEmpty() && webLoginInput.matches(allowedChars)
     val isWebPassValid = webPassInput.isNotEmpty() && webPassInput.matches(allowedChars)
-    // Any password the server takes (2.5.2): not only 16 Latin letters and digits
-    val isMainPassValid = isValidTunnelPassword(mainPassInput)
+    val isMainPassValid = mainPassInput.length == 16 && mainPassInput.matches(is16AlphaNum)
     val canSave = isWebLoginValid && isWebPassValid && isMainPassValid
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -139,7 +137,7 @@ fun V2DeploySecretsDialog(
                         text = "Авторизация",
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontFamily = V2BodyFamily,
-                            fontWeight = FontWeight.Normal,
+                            fontWeight = FontWeight.Bold,
                             fontSize = 18.sp,
                         ),
                         color = colors.textPrimary,
@@ -155,7 +153,7 @@ fun V2DeploySecretsDialog(
             }
 
             Text(
-                text = "Придумайте логин и пароль для web панели (латиница и цифры) и пароль туннеля.",
+                text = "Придумайте логин и пароль для web панели и пароль туннеля — латиница и цифры.",
                 style = MaterialTheme.typography.bodySmall.copy(
                     fontFamily = V2BodyFamily,
                     fontSize = 13.sp,
@@ -169,7 +167,7 @@ fun V2DeploySecretsDialog(
                 text = "Пароль подключения к туннелю",
                 style = MaterialTheme.typography.bodySmall.copy(
                     fontFamily = V2BodyFamily,
-                    fontWeight = FontWeight.Normal,
+                    fontWeight = FontWeight.SemiBold,
                     fontSize = 13.sp,
                 ),
                 color = colors.accent,
@@ -183,9 +181,9 @@ fun V2DeploySecretsDialog(
                 V2TextField(
                     value = mainPassInput,
                     onValueChange = {
-                        mainPassInput = it.filter { c -> !c.isWhitespace() }
+                        mainPassInput = it.filter { c -> !c.isWhitespace() }.take(16)
                     },
-                    placeholder = "Пароль туннеля",
+                    placeholder = "Пароль туннеля (16 символов)",
                     isError = mainPassInput.isNotEmpty() && !isMainPassValid,
                     modifier = Modifier.weight(1f),
                     visualTransformation = if (passwordsVisible) VisualTransformation.None else PasswordVisualTransformation(),
@@ -202,7 +200,7 @@ fun V2DeploySecretsDialog(
 
             if (mainPassInput.isNotEmpty() && !isMainPassValid) {
                 Text(
-                    text = TUNNEL_PASSWORD_RULE,
+                    text = "Требуется ровно 16 символов [0-9A-Za-z]",
                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = V2BodyFamily),
                     color = colors.error,
                 )
@@ -214,7 +212,7 @@ fun V2DeploySecretsDialog(
                 text = "Данные доступа к web панели",
                 style = MaterialTheme.typography.bodySmall.copy(
                     fontFamily = V2BodyFamily,
-                    fontWeight = FontWeight.Normal,
+                    fontWeight = FontWeight.SemiBold,
                     fontSize = 13.sp,
                 ),
                 color = colors.accent,
@@ -262,7 +260,7 @@ fun V2DeploySecretsDialog(
                     text = if (passwordsVisible) "Скрыть пароли" else "Показать пароли",
                     style = MaterialTheme.typography.bodySmall.copy(
                         fontFamily = V2BodyFamily,
-                        fontWeight = FontWeight.Normal,
+                        fontWeight = FontWeight.SemiBold,
                     ),
                     color = colors.textSecondary,
                 )

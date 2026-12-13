@@ -42,8 +42,8 @@ class GoobyInterfaceTest {
     }
 
     @Test fun switchPersistsPerProfileAndIsInactiveOnUdp() {
-        compose.onNodeWithText("Туннель").performClick()
-        compose.onNodeWithTag("gooby-switch").assertIsOff().performClick()
+        compose.onNodeWithContentDescription("Настройки").performClick()
+        compose.onNodeWithTag("gooby-switch").performScrollTo().assertIsOff().performClick()
         compose.waitUntil(5000) { runBlocking { store.goobyEnabled.first() } }
         compose.onNodeWithTag("gooby-switch").assertIsOn()
         for (theme in listOf("dark", "light")) {

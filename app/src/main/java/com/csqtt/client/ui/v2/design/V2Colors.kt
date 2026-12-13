@@ -210,32 +210,32 @@ fun v2DarkColorsForPalette(palette: String?): V2Colors = when (palette) {
 }
 
 internal val V2LightColors = V2Colors(
-    background = Color(0xFFF5F6F8),
+    background = Color(0xFFF7FBF4),
     surface = Color(0xFFFFFFFF),
-    surfaceElevated = Color(0xFFEAEDF1),
-    field = Color(0xFFEAEDF1),
-    outline = Color(0xFFABB3BF),
-    textPrimary = Color(0xFF151519),
-    textSecondary = Color(0xFF5F5F6B),
-    textMuted = Color(0xFF626B78),
-    accent = Color(0xFF1769E2),
+    surfaceElevated = Color(0xFFEAF4E5),
+    field = Color(0xFFF0F7EC),
+    outline = Color(0xFFB7CBB2),
+    textPrimary = Color(0xFF172718),
+    textSecondary = Color(0xFF425841),
+    textMuted = Color(0xFF4C664A),
+    accent = Color(0xFF337333),
     onAccent = Color(0xFFFFFFFF),
-    accentSoft = Color(0xFFDCEBFC),
-    flower = Color(0xFF2864AB),
-    contrast = Color(0xFF1B1B20),
-    onContrast = Color(0xFFF5F5F8),
-    hero = Color(0xFFE8EDF4),
-    onHero = Color(0xFF17171B),
-    heroRow = Color(0xFFDCE3EC),
-    navSelected = Color(0xFFEAEDF1),
-    bottomSurface = Color(0xFFFFFFFF),
+    accentSoft = Color(0xFFDAEFD3),
+    flower = Color(0xFF428443),
+    contrast = Color(0xFF22552A),
+    onContrast = Color(0xFFFFFFFF),
+    hero = Color(0xFFE1F3DA),
+    onHero = Color(0xFF1A391D),
+    heroRow = Color(0xFFCFEBC7),
+    navSelected = Color(0xFFD5EDCD),
+    bottomSurface = Color(0xFFEBF5E7),
     terminal = Color(0xFF101014),
     terminalText = Color(0xFFD9D9E0),
     terminalMuted = Color(0xFF7A7A86),
-    success = Color(0xFF2E9E57),
-    warning = Color(0xFFB7791F),
-    error = Color(0xFFCC2638),
-    version = Color(0xFF5F5E93),
+    success = Color(0xFF2B7839),
+    warning = Color(0xFF855518),
+    error = Color(0xFFB32030),
+    version = Color(0xFF496346),
 )
 
 internal val V2ClassicLightColors = V2LightColors.copy(
@@ -259,7 +259,33 @@ internal val V2ClassicLightColors = V2LightColors.copy(
     version = BrandLightColorScheme.onSurfaceVariant,
 )
 
-internal val LocalV2Colors = staticCompositionLocalOf { V2DarkColors }
+internal val V2GreenDarkColors = V2LightColors.copy(
+    background = Color(0xFF121B13),
+    surface = Color(0xFF1B291C),
+    surfaceElevated = Color(0xFF293A2A),
+    field = Color(0xFF223222),
+    outline = Color(0xFF556D53),
+    textPrimary = Color(0xFFF0F7EC),
+    textSecondary = Color(0xFFC0D3BA),
+    textMuted = Color(0xFFA3BC9C),
+    accent = Color(0xFFA4DA96),
+    onAccent = Color(0xFF132D18),
+    accentSoft = Color(0xFF2C462C),
+    flower = Color(0xFF428443),
+    contrast = Color(0xFFA4DA96),
+    onContrast = Color(0xFF132D18),
+    hero = Color(0xFF264027),
+    onHero = Color(0xFFF0F7EC),
+    heroRow = Color(0xFF344F34),
+    navSelected = Color(0xFF345332),
+    bottomSurface = Color(0xFF202F20),
+    success = Color(0xFFA4DA96),
+    warning = Color(0xFFF0B45C),
+    error = Color(0xFFFF8892),
+    version = Color(0xFFAAC5A3),
+)
+
+internal val LocalV2Colors = staticCompositionLocalOf { V2LightColors }
 
 object V2Theme {
     val colors: V2Colors

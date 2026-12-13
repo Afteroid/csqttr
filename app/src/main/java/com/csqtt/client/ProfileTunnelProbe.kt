@@ -60,9 +60,10 @@ internal object ProfileTunnelProbe {
         if (!binary.exists()) return@coroutineScope ProfilePingResult.Failure("Нет ядра для этой архитектуры")
         val configuredMode = store.vkHashMode.first()
         val authMode = store.vkAuthMode.first()
+        val workspaceProvider = authMode == CsqttConstants.VkAuth.MODE_WORKSPACE
         val manualFromLink = source.hashesFromLink && !source.tokenFromLink
-        val jsMode = !manualFromLink && (configuredMode == CsqttConstants.VkAutoHash.MODE_AUTO_JS || authMode == CsqttConstants.VkAuth.MODE_AUTO_JS)
-        val autoApi = !manualFromLink && !jsMode && (source.tokenFromLink || configuredMode == CsqttConstants.VkAutoHash.MODE_AUTO_API)
+        val jsMode = !workspaceProvider && !manualFromLink && (configuredMode == CsqttConstants.VkAutoHash.MODE_AUTO_JS || authMode == CsqttConstants.VkAuth.MODE_AUTO_JS)
+        val autoApi = !workspaceProvider && !manualFromLink && !jsMode && (source.tokenFromLink || configuredMode == CsqttConstants.VkAutoHash.MODE_AUTO_API)
         val token = if (source.tokenFromLink) source.vkAccessToken else store.vkAccessToken.first()
         var createdCall: VkApi.StartedCall? = null
         var process: Process? = null
@@ -81,18 +82,22 @@ internal object ProfileTunnelProbe {
             }
             if (jsMode && token.isBlank()) return@coroutineScope ProfilePingResult.Failure("Войдите в VK")
             val firstHash = hashes.split(Regex("[,\\s]+")).firstOrNull { it.isNotBlank() }.orEmpty()
-            if (!jsMode && firstHash.isBlank()) return@coroutineScope ProfilePingResult.Failure("Нет VK-хешей")
+            if (!workspaceProvider && !jsMode && firstHash.isBlank()) return@coroutineScope ProfilePingResult.Failure("Нет VK-хешей")
             val uds = "csqtt_probe_${newTunnelSessionId()}"
             val command = mutableListOf(binary.absolutePath, "-peer", source.peer,
                 "-n", CsqttConstants.Tunnel.WORKERS_PER_GROUP.toString(), "-listen", "127.0.0.1:0", "-tun-uds", uds,
                 "-vk-hash-mode", if (jsMode) "auto_js" else "manual",
-                "-vk-auth-mode", if (jsMode) "auto_js" else if (authMode == "auto_js") "vkcalls" else authMode,
+                "-vk-auth-mode", if (jsMode) "auto_js" else if (workspaceProvider || authMode == "auto_js") "vkcalls" else authMode,
                 "-turn-transport", store.turnTransport.first(), "-srtp-mode", store.srtpMode.first(),
                 "-obfs", CsqttConstants.Tunnel.DEFAULT_OBFS_MODE,
                 "-captcha-mode", store.captchaMode.first(), "-fingerprint", store.selectedFingerprint.first(),
                 "-client-ids", store.activeClientIds.first(), "-gen", (System.currentTimeMillis() / 1000).toString(),
                 "-salt", newTunnelSessionId())
-            if (firstHash.isNotBlank()) command.addAll(listOf("-vk", firstHash))
+            if (workspaceProvider) {
+                command.addAll(listOf("-provider", "vk_workspace"))
+            } else if (firstHash.isNotBlank()) {
+                command.addAll(listOf("-vk", firstHash))
+            }
             command.addAll(GoobyPolicy.arguments(store.goobyEnabled.first(), store.turnTransport.first(), store.goobyStrategy.first()))
             store.customTurnIps.first().takeIf { it.isNotBlank() }?.let { command.addAll(listOf("-custom-turn-ips", it)) }
             val started = ProcessBuilder(command).directory(context.filesDir).redirectErrorStream(true).apply {

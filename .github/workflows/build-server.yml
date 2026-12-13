@@ -100,7 +100,7 @@ jobs:
             gh release upload "$RELEASE_TAG" rust-server/dist/csqtt-linux-* --clobber
           else
             gh release create "$RELEASE_TAG" rust-server/dist/csqtt-linux-* \
-              --title "$RELEASE_TAG" \
+              --title "$RELEASE_TAG" --latest=false \
               --notes "CSQTT Linux server cores built from ${GITHUB_SHA}."
           fi
 

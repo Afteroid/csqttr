@@ -45,7 +45,7 @@ fun V2VersionBadge(
     version: String,
     modifier: Modifier = Modifier,
     size: Dp = V2Sizes.VersionBadge,
-    background: Color = Color(0xFF0D0D10),
+    background: Color = V2Palette.InkDarkBadge,
     contentColor: Color = Color.White,
     rotating: Boolean = true,
 ) {
@@ -90,7 +90,7 @@ fun V2VersionBadge(
             text = version,
             style = MaterialTheme.typography.labelMedium.copy(
                 fontFamily = V2VersionFamily,
-                fontWeight = FontWeight.Normal,
+                fontWeight = FontWeight.ExtraBold,
                 fontSize = 13.sp,
                 letterSpacing = 0.5.sp,
             ),
@@ -119,7 +119,7 @@ fun V2Avatar(
         Text(
             text = initials,
             style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Normal,
+            fontWeight = FontWeight.ExtraBold,
             color = initialsColor,
         )
     }

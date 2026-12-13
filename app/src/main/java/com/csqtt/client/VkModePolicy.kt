@@ -13,6 +13,7 @@ internal fun normalizeVkModeSelection(
     val authMode = when (requestedAuthMode) {
         CsqttConstants.VkAuth.MODE_CAPTCHA -> CsqttConstants.VkAuth.MODE_CAPTCHA
         CsqttConstants.VkAuth.MODE_AUTO_JS -> CsqttConstants.VkAuth.MODE_AUTO_JS
+        CsqttConstants.VkAuth.MODE_WORKSPACE -> CsqttConstants.VkAuth.MODE_WORKSPACE
         else -> CsqttConstants.VkAuth.MODE_CALLS
     }
     val hashMode = when (requestedHashMode) {
@@ -21,6 +22,8 @@ internal fun normalizeVkModeSelection(
         else -> CsqttConstants.VkAutoHash.MODE_MANUAL
     }
     return when {
+        authMode == CsqttConstants.VkAuth.MODE_WORKSPACE ->
+            VkModeSelection(authMode, CsqttConstants.VkAutoHash.MODE_MANUAL)
         authMode == CsqttConstants.VkAuth.MODE_AUTO_JS ||
             hashMode == CsqttConstants.VkAutoHash.MODE_AUTO_JS ->
             VkModeSelection(
@@ -49,7 +52,7 @@ internal fun vkAuthModeForHashMode(requestedHashMode: String, currentAuthMode: S
     when (requestedHashMode) {
         CsqttConstants.VkAutoHash.MODE_AUTO_JS -> CsqttConstants.VkAuth.MODE_AUTO_JS
         CsqttConstants.VkAutoHash.MODE_AUTO_API -> CsqttConstants.VkAuth.MODE_CALLS
-        else -> if (currentAuthMode == CsqttConstants.VkAuth.MODE_AUTO_JS) {
+        else -> if (currentAuthMode == CsqttConstants.VkAuth.MODE_AUTO_JS || currentAuthMode == CsqttConstants.VkAuth.MODE_WORKSPACE) {
             CsqttConstants.VkAuth.MODE_CALLS
         } else {
             normalizeVkModeSelection(currentAuthMode, requestedHashMode, false).authMode

@@ -46,8 +46,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.csqtt.client.TurnSubnetRegistry
-import com.csqtt.client.PingResultsCache
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.csqtt.client.ui.v2.components.V2CircleIconButton
 import com.csqtt.client.ui.v2.components.V2DropdownPill
 import com.csqtt.client.ui.v2.components.V2PillButton
@@ -78,7 +76,7 @@ fun V2TurnSubnetsDialog(
     var currentIpLimit by remember(turnSubnetIpLimit) { mutableStateOf(turnSubnetIpLimit) }
     val limitInt = currentIpLimit.toIntOrNull()
 
-    val pingResults by PingResultsCache.turnResults.collectAsStateWithLifecycle()
+    val pingResults = remember { mutableStateMapOf<String, Int?>() }
     val pingStatus = remember { mutableStateMapOf<String, Boolean>() }
     var isPinging by remember { mutableStateOf(false) }
 
@@ -112,14 +110,14 @@ fun V2TurnSubnetsDialog(
         if (isPinging) return
         scope.launch {
             isPinging = true
-            PingResultsCache.clearTurn()
+            pingResults.clear()
             pingStatus.clear()
             eligibleSubnets.forEach { subnet ->
                 pingStatus[subnet.id] = true
                 val rtt = withContext(Dispatchers.IO) {
                     measureSubnetRtt(subnet.ips)
                 }
-                PingResultsCache.saveTurn(subnet.id, rtt?.roundToInt() ?: -1)
+                pingResults[subnet.id] = rtt?.roundToInt() ?: -1
                 pingStatus[subnet.id] = false
             }
             isPinging = false
@@ -182,7 +180,7 @@ fun V2TurnSubnetsDialog(
                         text = "Выбор TURN подсетей",
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontFamily = V2BodyFamily,
-                            fontWeight = FontWeight.Normal,
+                            fontWeight = FontWeight.Bold,
                             fontSize = 18.sp,
                         ),
                         color = colors.textPrimary,
@@ -249,7 +247,7 @@ fun V2TurnSubnetsDialog(
                                     text = subnet.title,
                                     style = MaterialTheme.typography.bodyMedium.copy(
                                         fontFamily = V2BodyFamily,
-                                        fontWeight = FontWeight.Normal,
+                                        fontWeight = if (isChecked) FontWeight.Bold else FontWeight.SemiBold,
                                         fontSize = 15.sp,
                                     ),
                                     color = if (isEligible) colors.textPrimary else colors.textMuted,
@@ -286,7 +284,7 @@ fun V2TurnSubnetsDialog(
                                         text = if (ping > 0) "$ping мс" else "—",
                                         style = MaterialTheme.typography.labelMedium.copy(
                                             fontFamily = V2BodyFamily,
-                                            fontWeight = FontWeight.Normal,
+                                            fontWeight = FontWeight.Bold,
                                             fontSize = 13.sp,
                                         ),
                                         color = getPingColor(subnet.id),
@@ -326,7 +324,7 @@ fun V2TurnSubnetsDialog(
                         text = "Колл-во используемых IP",
                         style = MaterialTheme.typography.bodyLarge.copy(
                             fontFamily = V2BodyFamily,
-                            fontWeight = FontWeight.Normal,
+                            fontWeight = FontWeight.SemiBold,
                             fontSize = 15.sp,
                         ),
                         color = colors.textPrimary,

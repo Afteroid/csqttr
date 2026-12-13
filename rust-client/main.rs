@@ -1,6 +1,7 @@
 #![allow(linker_messages)]
 
 mod auth;
+mod teams;
 mod captcha;
 mod captcha_slider;
 mod cpu_task;
@@ -40,7 +41,7 @@ mod worker;
 mod wrap;
 
 use anyhow::{Context, Result, bail};
-use auth::{VkAuth, VkHashCheck};
+use auth::{VkAuth, VkHashCheck, VkProvider};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use captcha::CaptchaSolver;
 use clap::Parser;
@@ -82,7 +83,7 @@ const MAX_STDIN_LINE_BYTES: usize = 64 * 1024;
 type StdinLine = std::io::Result<String>;
 
 #[derive(Parser)]
-#[command(disable_help_flag = true)]
+#[command(disable_help_flag = true, version)]
 struct Arguments {
     #[arg(long, default_value = "")]
     turn: String,
@@ -94,6 +95,9 @@ struct Arguments {
     listen: String,
     #[arg(long, default_value = "", allow_hyphen_values = true)]
     vk: String,
+    /// TURN provider: vk_calls (join link) or vk_workspace (guest).
+    #[arg(long, default_value = "vk_calls")]
+    provider: String,
     #[arg(long, default_value = "manual")]
     vk_hash_mode: String,
     #[arg(long, default_value = "")]
@@ -240,13 +244,20 @@ async fn run(arguments: Arguments) -> Result<i32> {
     if arguments.gooby && turn_transport == TurnTransportMode::Udp {
         bail!("[КЛИЕНТ] Встроенный Gooby требует TCP/TLS");
     }
+    let provider = VkProvider::parse(&arguments.provider)?;
+    let workspace = provider == VkProvider::Workspace;
     if arguments.validate_vk_hashes {
+        if workspace {
+            bail!("[КЛИЕНТ] --validate-vk-hashes доступен только для vk_calls");
+        }
         run_vk_hash_validation(&arguments).await?;
         return Ok(EXIT_NORMAL);
     }
-    let js_hash_mode = arguments.vk_hash_mode == "auto_js";
+    let js_hash_mode = !workspace && arguments.vk_hash_mode == "auto_js";
     let mut vk_auth_mode = arguments.vk_auth_mode.clone();
-    let js_auth_mode = if vk_auth_mode == "auto_js" && !js_hash_mode {
+    let js_auth_mode = if workspace {
+        false
+    } else if vk_auth_mode == "auto_js" && !js_hash_mode {
         crate::log_error!(
             "[КЛИЕНТ] Предупреждение: режим Auto JS неприменим без хешей Auto JS, переключаем на vkcalls"
         );
@@ -255,8 +266,11 @@ async fn run(arguments: Arguments) -> Result<i32> {
     } else {
         vk_auth_mode == "auto_js"
     };
-    if arguments.peer.is_empty() || (!js_hash_mode && arguments.vk.is_empty()) {
-        bail!("[КЛИЕНТ] Нужны -peer и хеши VK");
+    if arguments.peer.is_empty() {
+        bail!("[КЛИЕНТ] Нужен -peer");
+    }
+    if !workspace && !js_hash_mode && arguments.vk.is_empty() {
+        bail!("[КЛИЕНТ] Для vk_calls нужны хеши VK (--vk)");
     }
     let password = std::env::var("CSQTT_PASSWORD").unwrap_or_default();
     if password.is_empty() {
@@ -311,7 +325,9 @@ async fn run(arguments: Arguments) -> Result<i32> {
     let session_profile = profiles::random_profile(&arguments.fingerprint);
     let mut js_calls = None;
     let mut js_credential_broker = None;
-    let hash_source = if js_hash_mode {
+    let hash_source = if workspace {
+        "vk_teams".to_owned()
+    } else if js_hash_mode {
         let bootstrap = read_vk_js_bootstrap(&mut stdin).await?;
         let started = vk_js_calls::start(bootstrap, js_auth_mode, &session_profile).await?;
         let hashes = started.hashes.join(",");
@@ -345,6 +361,7 @@ async fn run(arguments: Arguments) -> Result<i32> {
         .map(str::to_owned)
         .collect();
     let auth = Arc::new(VkAuth::new(
+        provider,
         &vk_auth_mode,
         session_profile,
         &client_ids,
@@ -443,6 +460,7 @@ async fn run(arguments: Arguments) -> Result<i32> {
     });
     print_configuration(
         &arguments,
+        provider,
         auth.client_ids(),
         workers,
         groups,
@@ -650,6 +668,7 @@ fn normalize_cli_argument(argument: String) -> String {
         "port",
         "listen",
         "vk",
+        "provider",
         "vk-hash-mode",
         "peer",
         "client-ids",
@@ -923,6 +942,7 @@ fn start_parent_monitor(cancel: CancellationToken) -> tokio::task::JoinHandle<()
 
 fn print_configuration(
     arguments: &Arguments,
+    provider: VkProvider,
     client_ids: String,
     workers: usize,
     groups: usize,
@@ -939,7 +959,12 @@ fn print_configuration(
     };
     crate::log_error!("[КЛИЕНТ] ═══════════════════════════════════════");
     crate::log_error!("[КЛИЕНТ] VK Creds: Client IDs: {client_ids}");
-    crate::log_error!("[КЛИЕНТ] VK Auth: {}", arguments.vk_auth_mode);
+    let auth_mode = if provider == VkProvider::Workspace {
+        provider.as_str()
+    } else {
+        &arguments.vk_auth_mode
+    };
+    crate::log_error!("[КЛИЕНТ] VK Auth: {auth_mode}");
     crate::log_error!("[КЛИЕНТ] TLS: {} fingerprint", arguments.fingerprint);
     crate::log_error!("[КЛИЕНТ] Воркеров: {workers} (групп: {groups}, по {WORKERS_PER_GROUP})");
     crate::log_error!("[КЛИЕНТ] Хешей: {hashes}");
@@ -1092,6 +1117,22 @@ mod worker_count_tests {
         ])
         .unwrap();
         assert_eq!(arguments.vk, "-Wabc");
+    }
+
+    #[test]
+    fn android_workspace_provider_can_be_selected_without_vk_hashes() {
+        let arguments = Arguments::try_parse_from(
+            ["client", "-provider", "vk_workspace", "-peer", "127.0.0.1:9000"]
+                .into_iter()
+                .map(|value| normalize_cli_argument(value.to_owned())),
+        )
+        .unwrap();
+        assert_eq!(
+            VkProvider::parse(&arguments.provider).unwrap(),
+            VkProvider::Workspace
+        );
+        assert!(arguments.vk.is_empty());
+        assert_eq!(VkProvider::parse("vk_calls").unwrap(), VkProvider::Calls);
     }
 
     #[test]

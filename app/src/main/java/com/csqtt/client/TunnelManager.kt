@@ -1066,14 +1066,15 @@ object TunnelManager {
             .filter { it.isNotEmpty() }
             .take(CsqttConstants.Tunnel.MAX_VK_HASHES)
 
-        val jsHashMode = params.vkHashMode == CsqttConstants.VkAutoHash.MODE_AUTO_JS
-        val jsAuthMode = params.vkAuthMode == CsqttConstants.VkAuth.MODE_AUTO_JS
-        val effectiveAuthMode = if (jsAuthMode && !jsHashMode) {
+        val workspaceProvider = params.vkAuthMode == CsqttConstants.VkAuth.MODE_WORKSPACE
+        val jsHashMode = !workspaceProvider && params.vkHashMode == CsqttConstants.VkAutoHash.MODE_AUTO_JS
+        val jsAuthMode = !workspaceProvider && params.vkAuthMode == CsqttConstants.VkAuth.MODE_AUTO_JS
+        val effectiveAuthMode = if (workspaceProvider || jsAuthMode && !jsHashMode) {
             CsqttConstants.VkAuth.MODE_CALLS
         } else {
             params.vkAuthMode
         }
-        if (hashList.isEmpty() && !jsHashMode) {
+        if (hashList.isEmpty() && !jsHashMode && !workspaceProvider) {
             failStartLocked("hash_error", "Ошибка: Хеш не указан")
             return
         }
@@ -1100,7 +1101,9 @@ object TunnelManager {
             "-listen", "${CsqttConstants.Network.LOCAL_LISTEN_HOST}:${params.port}",
             "-tun-uds", "csqtt_tun_uds",
         )
-        if (hashList.isNotEmpty()) {
+        if (workspaceProvider) {
+            cmd.addAll(listOf("-provider", "vk_workspace"))
+        } else if (hashList.isNotEmpty()) {
             cmd.add("-vk")
             cmd.add(hashList.joinToString(","))
         }

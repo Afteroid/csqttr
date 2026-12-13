@@ -1,6 +1,5 @@
 package com.csqtt.client.ui.v2.dialogs
 
-import com.csqtt.client.BatterySaver
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -103,12 +102,16 @@ fun V2WorkModeInfoDialog(mode: String? = null, onDismiss: () -> Unit) {
             • Анонимные звонки не используются. Режим хешей автоматически фиксируется на «Авто ВК».
             • Создатель удерживает звонок до отключения туннеля.
         """.trimIndent()
+        CsqttConstants.VkAuth.MODE_WORKSPACE -> "VK Workspace" to
+            "Гостевая сессия VK Workspace получает TURN-креды без хеша VK Calls и входа в аккаунт."
         else -> "Режимы работы" to """
             • Капча — считается первым и самым старым методом получения credentials, не советуется к штатному использованию.
 
             • Авто — гостевой режим через VK Calls, почти всегда не требует капчи и работает отлично (до 100 потоков).
 
             • Авто ВК — режим получения credentials через get_conversation_params с авторизованным аккаунтом ВК.
+
+            • VK Workspace — гостевая сессия без хеша VK Calls и входа в аккаунт.
         """.trimIndent()
     }
 
@@ -190,7 +193,6 @@ fun V2ExtraWorkersInfoDialog(onDismiss: () -> Unit) {
         Text(
             text = """
                 • Функция повышает максимальное количество потоков с ${CsqttConstants.Tunnel.DEFAULT_MAX_WORKERS} до ${CsqttConstants.Tunnel.MAX_WORKERS}.
-                • Во время подключения выбор сохраняется для следующего запуска туннеля.
                 • Значения выбираются кратно ${CsqttConstants.Tunnel.WORKERS_PER_GROUP} потокам.
                 • В режиме «Авто ВК» функция недоступна и отключается автоматически.
             """.trimIndent(),
@@ -356,7 +358,7 @@ private fun V2TimedWarningDialog(
 fun V2WifiAutoPauseInfoDialog(onDismiss: () -> Unit) {
     val colors = V2Theme.colors
     V2DialogContainer(
-        title = com.csqtt.client.WifiCopy.TITLE,
+        title = "Автопауза при Wi-Fi",
         onDismiss = onDismiss,
         actions = {
             V2PillButton(
@@ -369,34 +371,7 @@ fun V2WifiAutoPauseInfoDialog(onDismiss: () -> Unit) {
         },
     ) {
         Text(
-            text = com.csqtt.client.WifiCopy.HELP,
-            style = MaterialTheme.typography.bodySmall.copy(
-                fontFamily = V2BodyFamily,
-                lineHeight = 18.sp,
-            ),
-            color = colors.textSecondary,
-        )
-    }
-}
-
-@Composable
-fun V2BatterySaverInfoDialog(onDismiss: () -> Unit) {
-    val colors = V2Theme.colors
-    V2DialogContainer(
-        title = BatterySaver.TITLE,
-        onDismiss = onDismiss,
-        actions = {
-            V2PillButton(
-                text = "Понятно",
-                onClick = onDismiss,
-                style = V2PillStyle.Contrast,
-                modifier = Modifier.fillMaxWidth(),
-                height = 50.dp,
-            )
-        },
-    ) {
-        Text(
-            text = BatterySaver.DESCRIPTION,
+            text = "При подключении к любой сети Wi-Fi туннель CSQTT автоматически переводится на паузу, снижая нагрузку и экономя трафик. При переключении обратно на мобильную сеть туннель возобновляет работу.",
             style = MaterialTheme.typography.bodySmall.copy(
                 fontFamily = V2BodyFamily,
                 lineHeight = 18.sp,

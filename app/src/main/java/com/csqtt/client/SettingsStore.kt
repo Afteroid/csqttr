@@ -635,6 +635,7 @@ private val DEPLOY_LAST_INSPECTION_PANEL = booleanPreferencesKey("deploy_last_in
         when (prefs[getProfileKey(VK_AUTH_MODE, profile)]) {
             CsqttConstants.VkAuth.MODE_CAPTCHA -> CsqttConstants.VkAuth.MODE_CAPTCHA
             CsqttConstants.VkAuth.MODE_AUTO_JS -> CsqttConstants.VkAuth.MODE_AUTO_JS
+            CsqttConstants.VkAuth.MODE_WORKSPACE -> CsqttConstants.VkAuth.MODE_WORKSPACE
             else -> CsqttConstants.VkAuth.MODE_CALLS
         }
     }
@@ -919,6 +920,7 @@ private val DEPLOY_LAST_INSPECTION_PANEL = booleanPreferencesKey("deploy_last_in
             authMode = when (prefs[getProfileKey(VK_AUTH_MODE, profile)]) {
                 CsqttConstants.VkAuth.MODE_CAPTCHA -> CsqttConstants.VkAuth.MODE_CAPTCHA
                 CsqttConstants.VkAuth.MODE_AUTO_JS -> CsqttConstants.VkAuth.MODE_AUTO_JS
+                CsqttConstants.VkAuth.MODE_WORKSPACE -> CsqttConstants.VkAuth.MODE_WORKSPACE
                 else -> CsqttConstants.VkAuth.MODE_CALLS
             },
             token = effectiveVkToken(prefs, profile),
@@ -1386,7 +1388,7 @@ private val DEPLOY_LAST_INSPECTION_PANEL = booleanPreferencesKey("deploy_last_in
     suspend fun isBatteryOptimizationPromptHandled(): Boolean =
         dataStore.data.first()[BATTERY_OPTIMIZATION_PROMPT_HANDLED] ?: false
 
-    val themeMode: Flow<String> = dataStore.data.map { it[THEME_MODE] ?: "dark" }
+    val themeMode: Flow<String> = dataStore.data.map { it[THEME_MODE] ?: CsqttConstants.Theme.MODE_LIGHT }
     val isDynamicColor: Flow<Boolean> = dataStore.data.map { it[IS_DYNAMIC_COLOR] ?: false }
     val themePalette: Flow<String> = dataStore.data.map { it[THEME_PALETTE] ?: "indigo" }
 
@@ -2141,6 +2143,7 @@ private val DEPLOY_LAST_INSPECTION_PANEL = booleanPreferencesKey("deploy_last_in
             val normalized = when (mode) {
                 CsqttConstants.VkAuth.MODE_CAPTCHA -> CsqttConstants.VkAuth.MODE_CAPTCHA
                 CsqttConstants.VkAuth.MODE_AUTO_JS -> CsqttConstants.VkAuth.MODE_AUTO_JS
+                CsqttConstants.VkAuth.MODE_WORKSPACE -> CsqttConstants.VkAuth.MODE_WORKSPACE
                 else -> CsqttConstants.VkAuth.MODE_CALLS
             }
             prefs[getProfileKey(VK_AUTH_MODE, profile)] = normalized
@@ -2875,7 +2878,7 @@ private val DEPLOY_LAST_INSPECTION_PANEL = booleanPreferencesKey("deploy_last_in
 
         if (includeSettings) {
             val settings = JSONObject()
-            settings.put("theme_mode", prefs[THEME_MODE] ?: "dark")
+            settings.put("theme_mode", prefs[THEME_MODE] ?: CsqttConstants.Theme.MODE_LIGHT)
             settings.put("ui_design", UiDesignPresets.normalize(prefs[UI_DESIGN]))
             settings.put("ui_scale_percent", UiScale.normalize(prefs[UI_SCALE]))
             settings.put("battery_saver_mode", prefs[BATTERY_SAVER_MODE] ?: BatterySaver.DEFAULT_MODE)

@@ -5,6 +5,16 @@ import org.junit.Test
 
 class VkModePolicyTest {
     @Test
+    fun workspaceDoesNotUseVkCallsHashesOrAccount() {
+        val workspace = CsqttConstants.VkAuth.MODE_WORKSPACE
+        val manual = CsqttConstants.VkAutoHash.MODE_MANUAL
+        val autoJs = CsqttConstants.VkAutoHash.MODE_AUTO_JS
+        assertEquals(VkModeSelection(workspace, manual), normalizeVkModeSelection(workspace, autoJs, true))
+        assertEquals(manual, vkHashModeForAuthMode(workspace, autoJs, hasVkToken = true))
+        assertEquals(CsqttConstants.VkAuth.MODE_CALLS, vkAuthModeForHashMode(manual, workspace))
+    }
+
+    @Test
     fun autoVkHashSelectsAutoVkWorkMode() {
         assertEquals(
             CsqttConstants.VkAuth.MODE_AUTO_JS,

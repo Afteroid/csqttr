@@ -91,9 +91,9 @@ private val teamMembers = listOf(
         username = "luminescq",
     ),
     V2TeamMember(
-        name = "Влад Гроза",
+        name = "Endlad7373",
         description = "Участник сообщества и один из разработчиков csqttr.",
-        githubUrl = "https://github.com/Endlad2",
+        githubUrl = "https://github.com/Endlad2/",
         username = "Endlad2",
     ),
     V2TeamMember(
@@ -153,7 +153,7 @@ fun V2AboutScreen(
             verticalArrangement = Arrangement.spacedBy(V2Spacing.Sm),
         ) {
             V2HeroCard(
-                title = "CSQTT-Rebirtch",
+                title = "CSQTTR",
                 version = version,
                 showGithub = true,
                 onBadgeClick = onCheckUpdates,

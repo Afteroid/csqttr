@@ -32,9 +32,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import com.csqtt.client.ui.v2.components.V2AdaptiveScreen
-import com.csqtt.client.ui.v2.components.V2AdaptiveForm
-import com.csqtt.client.ui.v2.components.LocalV2AdaptiveMetrics
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -154,9 +151,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
-import com.csqtt.client.ui.v2.components.HappField
-import com.csqtt.client.ui.v2.components.HappChoice
-import com.csqtt.client.ui.v2.components.HappActionRow
 import com.csqtt.client.ui.legacy.utils.generate16CharPassword
 import com.csqtt.client.ui.v2.components.V2SwitchSetting
 import com.csqtt.client.ui.legacy.dialogs.SshKeysDialog
@@ -251,8 +245,7 @@ internal fun V2DeployScreen(
         inspectionResult.confirmsDeployment()
 
     var showConfigSheet by remember { mutableStateOf(false) }
-    var showRenameDialog by rememberSaveable(savedSettings.profile) { mutableStateOf(false) }
-    var showPanelDialog by rememberSaveable(savedSettings.profile) { mutableStateOf(false) }
+    var showActionsMenu by remember { mutableStateOf(false) }
     var showServerMenu by remember { mutableStateOf(false) }
     var addingServer by remember(savedSettings.profile) { mutableStateOf(false) }
     var serverCardExpanded by rememberSaveable { mutableStateOf(true) }
@@ -286,7 +279,6 @@ internal fun V2DeployScreen(
     var showSshKeysDialog by rememberSaveable(savedSettings.profile) { mutableStateOf(false) }
     var showDockerInfoDialog by rememberSaveable(savedSettings.profile) { mutableStateOf(false) }
     var showRegenConfirmDialog by rememberSaveable(savedSettings.profile) { mutableStateOf(false) }
-    var showPathDialog by rememberSaveable(savedSettings.profile) { mutableStateOf(false) }
     var pendingSecretPath by remember(savedSettings.profile) { mutableStateOf(savedSecretPathUuid) }
     // A server that presented another SSH key than the remembered one, and the action to run again once it is trusted.
     var keyChange by remember(savedSettings.profile) { mutableStateOf<Pair<SshHostKeyStore.KeyChange, () -> Unit>?>(null) }
@@ -478,8 +470,8 @@ internal fun V2DeployScreen(
             } else {
                 resetServerDraft()
             }
-            addingServer = false
-            showConfigSheet = false
+            addingServer = true
+            showConfigSheet = true
         }
     }
 
@@ -1023,140 +1015,346 @@ internal fun V2DeployScreen(
         }
     }
 
-    V2AdaptiveScreen(modifier.fillMaxSize().padding(horizontal = V2Sizes.ScreenPadding), dense = true) {
-        val layout = LocalV2AdaptiveMetrics.current
-        V2TopBar(version = version, title = "Деплой", onSettings = onSettings)
-        V2AdaptiveForm(Modifier.weight(1f).fillMaxWidth(), fieldRows = 3, controlRows = 4,
-            extraHeight = 80.dp + if (isDeploying) 48.dp else if (actionsBusy) 32.dp else 0.dp) { form ->
-        val formLayout = LocalV2AdaptiveMetrics.current
-        val pill = RoundedCornerShape(50)
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-        val progressSpace = if (isDeploying) 60.dp else if (actionsBusy) 44.dp else 0.dp
-        val cardMinimum = (maxHeight - form.profileHeight - 12.dp - progressSpace).coerceAtLeast(0.dp)
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).testTag("deploy-settings"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            V2Card(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp), shape = RoundedCornerShape(22.dp), color = colors.surface) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    androidx.compose.material3.TextButton(onClick = { showServerMenu = true }, enabled = !actionsBusy,
-                        modifier = Modifier.weight(1f).height(form.profileHeight), contentPadding = PaddingValues(0.dp)) {
-                        Text(serverTitle, Modifier.weight(1f), color = colors.textPrimary, fontSize = V2TextSizes.Body, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(18.dp), tint = colors.textSecondary)
-                    }
-                    androidx.compose.material3.IconButton(onClick = { showRenameDialog = true }, enabled = !actionsBusy, modifier = Modifier.size(44.dp)) {
-                        Icon(Icons.Default.Edit, "Изменить название профиля", tint = colors.textPrimary, modifier = Modifier.size(20.dp))
-                    }
-                    androidx.compose.material3.IconButton(onClick = { showDeleteAppServerDialog = true }, enabled = !actionsBusy, modifier = Modifier.size(44.dp)) {
-                        Icon(Icons.Default.Delete, "Удалить VPS из приложения", tint = colors.danger, modifier = Modifier.size(20.dp))
-                    }
-                    androidx.compose.material3.IconButton(onClick = { openAddServerSheet() }, enabled = !actionsBusy, modifier = Modifier.size(44.dp)) {
-                        Icon(Icons.Default.Add, "Добавить VPS", tint = colors.textPrimary, modifier = Modifier.size(22.dp))
-                    }
-                }
-            }
-            V2Card(modifier = Modifier.testTag("deploy-card"), shape = RoundedCornerShape(28.dp), contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 8.dp), color = colors.surface,
-                contentModifier = Modifier.heightIn(min = cardMinimum), verticalArrangement = Arrangement.SpaceBetween) {
-                Column {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    HappField("Адрес сервера", host, { value -> val split = splitPastedHostPort(host, value); host = split?.first ?: value; if (split != null) sshPort = split.second }, Modifier.weight(1f), enabled = !actionsBusy, compact = true, shape = pill, floatingLabel = true, maxFieldHeight = 44.dp)
-                    HappField("Порт SSH", sshPort, { sshPort = it.filter(Char::isDigit).take(5) }, Modifier.weight(1f), number = true, enabled = !actionsBusy, compact = true, shape = pill, floatingLabel = true, maxFieldHeight = 44.dp)
-                }
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = manualPorts,
-                    enter = androidx.compose.animation.expandVertically(animationSpec = androidx.compose.animation.core.tween(140), expandFrom = Alignment.Top),
-                    exit = androidx.compose.animation.shrinkVertically(animationSpec = androidx.compose.animation.core.tween(120), shrinkTowards = Alignment.Top),
-                ) {
-                    Column {
-                    Spacer(Modifier.height(8.dp))
-                    Row(Modifier.testTag("deploy-manual-ports"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        HappField("Порт туннеля", peerPort, { peerPort = it.filter(Char::isDigit).take(5) }, Modifier.weight(1f), number = true, enabled = !actionsBusy, compact = true, shape = pill, floatingLabel = true, maxFieldHeight = 44.dp)
-                        HappField("Порт WEB", webPort, { webPort = it.filter(Char::isDigit).take(5) }, Modifier.weight(1f), number = true, enabled = !actionsBusy, compact = true, shape = pill, floatingLabel = true, maxFieldHeight = 44.dp)
-                    }
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
-                    HappField("Логин SSH", sshLogin, { sshLogin = it }, Modifier.weight(1f), enabled = !actionsBusy, compact = true, shape = pill, floatingLabel = true, maxFieldHeight = 44.dp)
-                    if (sshKeysMode) Column(Modifier.weight(1f)) {
-                        V2PillButton(if(sshKeysFilled > 0) "Изменить ключ" else "Настроить ключ",
-                            onClick = { showSshKeysDialog = true }, modifier = Modifier.fillMaxWidth(),
-                            enabled = !actionsBusy, style = V2PillStyle.Outline, height = maxOf(48.dp, formLayout.fieldHeight.coerceAtMost(44.dp) + 8.dp),
-                            horizontalPadding = 4.dp, shape = pill)
-                    }
-                    else HappField("Пароль SSH", sshPassword, { sshPassword = it }, Modifier.weight(1f), password = true, visibilityKey = savedSettings.profile, enabled = !actionsBusy, compact = true, shape = pill, floatingLabel = true, maxFieldHeight = 44.dp)
-                }
-                }
-                DeployFormToggle("Ключи SSH", sshKeysMode, { sshKeysMode = it }, enabled = !actionsBusy)
-                DeployFormToggle("Ручные порты", manualPorts, { manualPorts = it }, enabled = !actionsBusy)
-                DeployFormToggle("Установить в Docker", dockerInstall, { dockerInstall = it }, enabled = !actionsBusy)
-                Row(Modifier.fillMaxWidth().heightIn(min = formLayout.rowHeight).clickable(enabled = !actionsBusy) { showSecretsDialog = true }, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Авторизация", Modifier.weight(1f), fontSize = V2TextSizes.Body)
-                    Text("›", fontSize = 22.sp, color = colors.textSecondary)
-                }
-                Column {
-                Text("Секретный путь и ссылка панели", color = colors.textSecondary, fontSize = V2TextSizes.Secondary)
-                Surface(shape = pill, color = colors.field, border = androidx.compose.foundation.BorderStroke(1.dp, colors.outline), modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                    Row(Modifier.heightIn(min = 58.dp).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(panelDisplayUrl, Modifier.weight(1f).clickable(enabled = !actionsBusy) { showPanelDialog = true }.padding(vertical = 8.dp), color = colors.accent, fontSize = V2TextSizes.Body, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        androidx.compose.material3.IconButton(onClick = {
-                            pendingSecretPath = savedSecretPathUuid
-                            showPathDialog = true
-                        }, enabled = !actionsBusy, modifier = Modifier.size(48.dp)) {
-                            Icon(Icons.Default.Refresh, "Изменить секретный путь", tint = colors.textSecondary, modifier = Modifier.size(26.dp))
+    Box(modifier = modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = V2Sizes.ScreenPadding),
+        ) {
+            V2TopBar(
+                version = version,
+                title = "Сервер",
+                onSettings = onSettings,
+                onVersionClick = onVersionClick,
+                actions = {
+                    Box {
+                        V2CircleIconButton(
+                            icon = Icons.Filled.Add,
+                            contentDescription = "Серверы",
+                            onClick = { showServerMenu = true },
+                        )
+                        DropdownMenu(
+                            expanded = showServerMenu,
+                            onDismissRequest = { showServerMenu = false },
+                            modifier = Modifier.widthIn(min = 280.dp, max = 320.dp),
+                            shape = RoundedCornerShape(20.dp),
+                            containerColor = colors.bottomSurface,
+                            tonalElevation = 0.dp,
+                            shadowElevation = 18.dp,
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                deployServers.forEach { server ->
+                                    val isActive = server.profile == savedSettings.profile
+                                    V2DeployActionMenuItem(
+                                        icon = Icons.Outlined.Dns,
+                                        title = server.name,
+                                        subtitle = if (isActive) "${server.ip} · текущий" else server.ip,
+                                        tint = if (isActive) colors.accent else null,
+                                        enabled = !actionsBusy,
+                                        onClick = {
+                                            showServerMenu = false
+                                            if (!isActive) {
+                                                if (tunnelRunning) {
+                                                    showDeployToast("Остановите туннель перед сменой сервера")
+                                                } else {
+                                                    scope.launch {
+                                                        settingsStore.saveActiveProfile(server.profile)
+                                                    }
+                                                }
+                                            }
+                                        },
+                                    )
+                                }
+                                V2DeployActionMenuItem(
+                                    icon = Icons.Filled.Add,
+                                    title = "Добавить сервер",
+                                    subtitle = "Новый сервер и профиль",
+                                    enabled = !actionsBusy,
+                                    onClick = {
+                                        showServerMenu = false
+                                        openAddServerSheet()
+                                    },
+                                )
+                            }
                         }
                     }
-                }
-                }
-            }
-            if (isDeploying) {
-                Column(Modifier.fillMaxWidth().testTag("deploy-progress"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(deployStep, Modifier.weight(1f), color = colors.textSecondary, fontSize = V2TextSizes.Secondary)
-                        Text("${(deployProgress.coerceIn(0f, 1f) * 100).toInt()} %", color = colors.accent, fontSize = V2TextSizes.Secondary)
+                },
+            )
+
+            if (deployServers.isEmpty() && host.isBlank() && !addingServer) {
+                // 1. ПУСТОЙ ЭКРАН: Кнопка посередине "Добавить сервер"
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(68.dp)
+                                .clip(CircleShape)
+                                .background(colors.accentSoft),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Dns,
+                                contentDescription = null,
+                                tint = colors.accent,
+                                modifier = Modifier.size(32.dp),
+                            )
+                        }
+
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = "Сервер не добавлен",
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontFamily = V2DisplayFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 20.sp,
+                                ),
+                                color = colors.textPrimary,
+                            )
+                            Text(
+                                text = "Добавьте данные VPS для деплоя и управления",
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontFamily = V2BodyFamily,
+                                    fontSize = 14.sp,
+                                ),
+                                color = colors.textMuted,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        V2PillButton(
+                            text = "Добавить сервер",
+                            onClick = { openAddServerSheet() },
+                            icon = Icons.Filled.Add,
+                            style = V2PillStyle.Accent,
+                            height = 54.dp,
+                            horizontalPadding = 24.dp,
+                            fontSize = 15.sp,
+                        )
                     }
-                    LinearProgressIndicator(
-                        progress = { deployProgress.coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth().height(6.dp),
-                        color = colors.accent,
-                        trackColor = colors.outline,
-                        drawStopIndicator = {},
-                    )
                 }
-            } else if (actionsBusy) {
-                Text(if(isInspecting) "Проверка VPS по SSH…" else "Операция выполняется · подробности в логах", color = colors.textSecondary, fontSize = V2TextSizes.Secondary)
+            } else {
+                // 2. В СПИСКЕ ЕСТЬ СЕРВЕР: карточка сервера с шилдиками и результатом диагностики внутри
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = V2Spacing.Xxl),
+                    verticalArrangement = Arrangement.spacedBy(V2Spacing.Sm),
+                ) {
+                    // Плашка с сервером + шилдики (IP, Развернут, Версия) + корзина удаления из приложения
+                    if (host.isNotBlank()) {
+                        V2ServerItemCard(
+                            title = serverTitle,
+                            ip = host,
+                            configured = serverDeployed,
+                            version = version,
+                            expanded = serverCardExpanded,
+                            remembered = rememberedInspection,
+                            result = inspectionResult,
+                            isInspecting = isInspecting,
+                            onClick = { serverCardExpanded = !serverCardExpanded },
+                            onDeleteFromApp = { showDeleteAppServerDialog = true },
+                            onOpenPanel = {
+                                if (host.isBlank()) {
+                                    showDeployToast("Сначала укажите IP или домен сервера")
+                                } else if (!serverDeployed) {
+                                    showDeployToast("Сервер еще не развернут")
+                                } else {
+                                    openPanel()
+                                }
+                            },
+                            onCopyIp = {
+                                if (host.isNotBlank()) {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("csqtt_server_ip", host.trim()))
+                                    showDeployToast("IP скопирован")
+                                }
+                            },
+                            onCopyPanelLink = {
+                                if (host.isBlank()) {
+                                    showDeployToast("Сначала укажите IP адрес сервера")
+                                } else if (!serverDeployed) {
+                                    showDeployToast("Сервер еще не развернут")
+                                } else {
+                                    copyPanelLink()
+                                }
+                            },
+                            actionsBusy = actionsBusy,
+                            actionsContent = {
+                                Column(verticalArrangement = Arrangement.spacedBy(V2Spacing.Sm)) {
+                            // Строка: кнопка "Проверка сервера" + сбоку квадратная кнопка выпадающего меню
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                V2PillButton(
+                                    text = when {
+                                        isDeploying -> "Деплой…"
+                                        isInspecting -> "Проверка…"
+                                        isChangingSecretPath -> "Смена пути…"
+                                        else -> "Проверка сервера"
+                                    },
+                                    onClick = { inspectServer() },
+                                    modifier = Modifier.weight(1f),
+                                    icon = if (actionsBusy) null else Icons.Filled.Refresh,
+                                    style = V2PillStyle.Contrast,
+                                    enabled = !actionsBusy && host.isNotBlank(),
+                                    loading = actionsBusy,
+                                    height = 52.dp,
+                                    horizontalPadding = 12.dp,
+                                    fontSize = 14.sp,
+                                )
+
+                                Box {
+                                    Surface(
+                                        modifier = Modifier
+                                            .size(52.dp)
+                                            .clip(V2Shapes.Field)
+                                            .clickable(enabled = !actionsBusy) { showActionsMenu = true },
+                                        shape = V2Shapes.Field,
+                                        color = colors.bottomSurface,
+                                        contentColor = colors.accent,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.MoreVert,
+                                                contentDescription = "Действия с сервером",
+                                                tint = if (actionsBusy) colors.textMuted else colors.textPrimary,
+                                                modifier = Modifier.size(24.dp),
+                                            )
+                                        }
+                                    }
+
+                                    DropdownMenu(
+                                        expanded = showActionsMenu,
+                                        onDismissRequest = { showActionsMenu = false },
+                                        modifier = Modifier.widthIn(min = 280.dp, max = 320.dp),
+                                        shape = RoundedCornerShape(20.dp),
+                                        containerColor = colors.bottomSurface,
+                                        tonalElevation = 0.dp,
+                                        shadowElevation = 18.dp,
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            V2DeployActionMenuItem(
+                                                icon = Icons.Filled.Download,
+                                                title = "Первый деплой",
+                                                subtitle = "Установка CSQTT на чистый сервер",
+                                                enabled = !actionsBusy,
+                                                onClick = {
+                                                    showActionsMenu = false
+                                                    startDeploy(DeployActionMode.Install)
+                                                },
+                                            )
+                                            V2DeployActionMenuItem(
+                                                icon = Icons.Filled.CloudUpload,
+                                                title = "Обновление",
+                                                subtitle = "Сравнить версии и заменить бинарник",
+                                                enabled = !actionsBusy,
+                                                onClick = {
+                                                    showActionsMenu = false
+                                                    startDeploy(DeployActionMode.Update)
+                                                },
+                                            )
+                                            V2DeployActionMenuItem(
+                                                icon = Icons.Filled.Replay,
+                                                title = "Переустановка",
+                                                subtitle = "Очистить базу и установить заново",
+                                                enabled = !actionsBusy,
+                                                onClick = {
+                                                    showActionsMenu = false
+                                                    showReinstallDialog = true
+                                                },
+                                            )
+                                            V2DeployActionMenuItem(
+                                                icon = Icons.Filled.Refresh,
+                                                title = "Сменить путь панели",
+                                                subtitle = "Применить новый путь на сервере",
+                                                enabled = !actionsBusy,
+                                                onClick = {
+                                                    showActionsMenu = false
+                                                    pendingSecretPath = UUID.randomUUID().toString()
+                                                    showRegenConfirmDialog = true
+                                                },
+                                            )
+                                            V2DeployActionMenuItem(
+                                                icon = Icons.Filled.Settings,
+                                                title = "Параметры сервера",
+                                                subtitle = "Изменить название, IP, логин или пароль",
+                                                enabled = !actionsBusy,
+                                                onClick = {
+                                                    showActionsMenu = false
+                                                    addingServer = false
+                                                    showConfigSheet = true
+                                                },
+                                            )
+                                            V2DeployActionMenuItem(
+                                                icon = Icons.Filled.Delete,
+                                                title = "Удалить CSQTT с сервера",
+                                                subtitle = "Полная деинсталляция службы с VPS",
+                                                tint = colors.error,
+                                                enabled = !actionsBusy,
+                                                onClick = {
+                                                    showActionsMenu = false
+                                                    requestUninstall()
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                        }
+                            },
+                        )
+                    }
+
+                    deployServers
+                        .filterNot { host.isNotBlank() && it.profile == savedSettings.profile }
+                        .forEach { server ->
+                            V2CompactServerCard(
+                                server = server,
+                                onClick = {
+                                    if (!actionsBusy) {
+                                        if (tunnelRunning) {
+                                            showDeployToast("Остановите туннель перед сменой сервера")
+                                        } else {
+                                            scope.launch {
+                                                settingsStore.saveActiveProfile(server.profile)
+                                            }
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                }
             }
         }
-        }
-        }
-        Row(Modifier.fillMaxWidth().testTag("deploy-actions").padding(top = 6.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            V2PillButton("Удалить", { showRemovalRequest = true }, modifier = Modifier.weight(1f), enabled = !actionsBusy, style = V2PillStyle.Danger, height = layout.buttonHeight, fontSize = V2TextSizes.Action, shape = RoundedCornerShape(50))
-            V2PillButton(if(serverDeployed) "Обновить" else "Установить", { scope.launch { persistServerDraft(); startDeploy(if(serverDeployed) DeployActionMode.Update else DeployActionMode.Install) } }, modifier = Modifier.weight(1f), enabled = !actionsBusy, height = layout.buttonHeight, fontSize = V2TextSizes.Action, shape = RoundedCornerShape(50))
-        }
-    }
-    if (showRenameDialog) {
-        var name by remember { mutableStateOf(serverName) }
-        androidx.compose.material3.AlertDialog(containerColor = colors.surface, onDismissRequest = { showRenameDialog = false }, title = { Text("Название профиля") },
-            text = { HappField("Название", name, { name = it }, placeholder = "Например, Финляндия") },
-            confirmButton = { androidx.compose.material3.TextButton(onClick = { serverName = name.trim(); scope.launch { settingsStore.saveDeployServerName(name) }; showRenameDialog = false }, enabled = name.isNotBlank()) { Text("Сохранить") } },
-            dismissButton = { androidx.compose.material3.TextButton(onClick = { showRenameDialog = false }) { Text("Отмена") } })
-    }
-    if (showPanelDialog) androidx.compose.material3.AlertDialog(containerColor = colors.surface, onDismissRequest = { showPanelDialog = false }, title = { Text("Веб-панель") },
-        text = { Column {
-            HappActionRow("Открыть панель", onClick = { showPanelDialog = false; openPanel() })
-            HappActionRow("Копировать ссылку", onClick = { showPanelDialog = false; copyPanelLink() })
-        } }, confirmButton = { androidx.compose.material3.TextButton(onClick = { showPanelDialog = false }) { Text("Закрыть") } })
-    if(showServerMenu) androidx.compose.material3.AlertDialog(containerColor = colors.surface, onDismissRequest = { showServerMenu = false }, title = { Text("Серверы VPS") }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            deployServers.forEach { server -> HappActionRow(server.name, server.ip, {
-                showServerMenu = false
-                if (!actionsBusy) scope.launch {
-                    if (portsValid) persistServerDraft()
-                    settingsStore.saveActiveProfile(server.profile)
 
-                }
-            }) }
-        }
-    }, confirmButton = { androidx.compose.material3.TextButton(onClick = { showServerMenu = false; openAddServerSheet() }) { Text("Добавить VPS") } })
+    }
 
-    // Модалка (ModalBottomSheet) для заполнения и сохранения данных сервера
     if (showConfigSheet) {
         V2ServerConfigSheet(
             serverName = serverName,
@@ -1173,10 +1371,6 @@ internal fun V2DeployScreen(
             onSshPasswordChange = { sshPassword = it },
             sshPort = sshPort,
             onSshPortChange = { sshPort = it },
-            peerPort = peerPort,
-            onPeerPortChange = { peerPort = it; manualPorts = true },
-            webPort = webPort,
-            onWebPortChange = { webPort = it; manualPorts = true },
             sshKeysMode = sshKeysMode,
             onSshKeysModeChange = { enabled -> sshKeysMode = enabled },
             sshKeysFilled = sshKeysFilled,
@@ -1203,16 +1397,36 @@ internal fun V2DeployScreen(
     }
 
     if (showDeployOptions) {
-        val mode = runCatching { DeployActionMode.valueOf(deployOptionsModeKey) }.getOrDefault(DeployActionMode.Install)
-        androidx.compose.material3.AlertDialog(containerColor = colors.surface, onDismissRequest = { showDeployOptions = false }, title = { Text(if (mode == DeployActionMode.Update) "Обновление CSQTT" else "Установка CSQTT") },
-            text = { Column {
-                val ports = resolveServerPorts(manualPorts, sshPort, peerPort, webPort)
-                Text("VPS: $host\nSSH: ${ports.ssh} · PEER: ${ports.peer} · WEB: ${ports.web}\n" + if(dockerInstall) "Установка в Docker" else "")
-                HappActionRow("Проверить сервер", onClick = { showDeployOptions = false; scope.launch { persistServerDraft(); inspectServer() } })
-                HappActionRow("Переустановить", onClick = { showDeployOptions = false; showReinstallDialog = true })
-            } },
-            confirmButton = { androidx.compose.material3.TextButton(onClick = { showDeployOptions = false; scope.launch { persistServerDraft(); checkThenDeploy(mode) } }) { Text(if (mode == DeployActionMode.Update) "Обновить" else "Установить") } },
-            dismissButton = { androidx.compose.material3.TextButton(onClick = { showDeployOptions = false }) { Text("Отмена") } })
+        val deployMode = runCatching { DeployActionMode.valueOf(deployOptionsModeKey) }
+            .getOrDefault(DeployActionMode.Install)
+        V2DeployOptionsSheet(
+            mode = deployMode,
+            host = host,
+            sshPort = sshPort,
+            peerPort = peerPort,
+            onPeerPortChange = { peerPort = it },
+            webPort = webPort,
+            onWebPortChange = { webPort = it },
+            manualPorts = manualPorts,
+            onManualPortsChange = { enabled ->
+                manualPorts = enabled
+                if (!enabled) {
+                    peerPort = CsqttConstants.Network.DEFAULT_SERVER_PEER_PORT.toString()
+                    webPort = CsqttConstants.Network.DEFAULT_SERVER_WEB_PORT.toString()
+                }
+            },
+            dockerInstall = dockerInstall,
+            onDockerInstallChange = { dockerInstall = it },
+            mainPasswordConfigured = mainPasswordConfigured,
+            webPanelConfigured = webPanelConfigured,
+            onOpenSecrets = { showSecretsDialog = true },
+            onOpenDockerInfo = { showDockerInfoDialog = true },
+            onConfirm = {
+                showDeployOptions = false
+                scope.launch { persistServerDraft(); checkThenDeploy(deployMode) }
+            },
+            onDismiss = { showDeployOptions = false },
+        )
     }
 
     // Диалог подтверждения удаления сервера из приложения
@@ -1422,23 +1636,16 @@ internal fun V2DeployScreen(
     }
 
     if (showSecretsDialog) {
-        var tunnelPassword by remember { mutableStateOf(mainPassDraft.ifBlank { generate16CharPassword() }) }
-        var webLoginDraft by remember { mutableStateOf(panelLoginDraft.ifBlank { "admin" }) }
-        var webPasswordDraft by remember { mutableStateOf(panelPasswordDraft.ifBlank { generate16CharPassword() }) }
-        var visible by remember { mutableStateOf(false) }
-        androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) { visible = false }
-        androidx.compose.material3.AlertDialog(containerColor = colors.surface, onDismissRequest = { showSecretsDialog = false }, title = { Text("Авторизация") }, text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                HappField("Пароль туннеля", tunnelPassword, { tunnelPassword = it }, password = !visible, visibilityKey = visible)
-                HappField("Логин веб-панели", webLoginDraft, { webLoginDraft = it })
-                HappField("Пароль веб-панели", webPasswordDraft, { webPasswordDraft = it }, password = !visible, visibilityKey = visible)
-                androidx.compose.material3.TextButton(onClick = { visible = !visible }) { Text(if (visible) "Скрыть пароли" else "Показать пароли") }
-            }
-        }, confirmButton = { androidx.compose.material3.TextButton(enabled = isValidTunnelPassword(tunnelPassword) && hasWebPanelCredentials(webLoginDraft, webPasswordDraft), onClick = {
-            mainPassDraft = tunnelPassword; panelLoginDraft = webLoginDraft; panelPasswordDraft = webPasswordDraft
-            val draft = serverDraft().copy(mainPassword = tunnelPassword, webLogin = webLoginDraft, webPassword = webPasswordDraft)
-            scope.launch { settingsStore.saveDeployProfileDraft(draft); showSecretsDialog = false }
-        }) { Text("Сохранить") } }, dismissButton = { androidx.compose.material3.TextButton(onClick = { showSecretsDialog = false }) { Text("Отмена") } })
+        V2DeploySecretsDialog(
+            settingsStore = settingsStore,
+            initialMainPass = mainPassDraft,
+            initialSshLogin = sshLogin,
+            initialSshPass = sshPassword,
+            initialWebLogin = panelLoginDraft,
+            initialWebPass = panelPasswordDraft,
+            onSaved = {},
+            onDismiss = { showSecretsDialog = false },
+        )
     }
 
     if (showSshKeysDialog) {
@@ -1458,24 +1665,6 @@ internal fun V2DeployScreen(
     if (showDockerInfoDialog) {
         V2DockerInstallInfoDialog(onDismiss = { showDockerInfoDialog = false })
     }
-
-    if (showPathDialog) androidx.compose.material3.AlertDialog(
-        containerColor = colors.surface,
-        onDismissRequest = { showPathDialog = false }, title = { Text("Секретный путь панели") },
-        text = { Column {
-            HappField("Путь", pendingSecretPath, { pendingSecretPath = it.take(128) })
-            androidx.compose.material3.TextButton(onClick = { pendingSecretPath = UUID.randomUUID().toString() }) { Text("Сгенерировать новый") }
-        } },
-        confirmButton = { androidx.compose.material3.TextButton(
-            enabled = pendingSecretPath.matches(Regex("[A-Za-z0-9_-]{1,128}")),
-            onClick = {
-                showPathDialog = false
-                if (serverDeployed) showRegenConfirmDialog = true
-                else scope.launch { settingsStore.saveDeploySecretPathUuid(pendingSecretPath) }
-            },
-        ) { Text("Сохранить") } },
-        dismissButton = { androidx.compose.material3.TextButton(onClick = { showPathDialog = false }) { Text("Отмена") } },
-    )
 
     if (showRegenConfirmDialog) {
         V2DialogContainer(
@@ -1520,16 +1709,6 @@ internal fun V2DeployScreen(
 }
 
 @Composable
-private fun DeployFormToggle(title: String, checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean) {
-    Row(Modifier.fillMaxWidth().heightIn(min = LocalV2AdaptiveMetrics.current.rowHeight)
-        .clickable(enabled = enabled) { onChange(!checked) }, verticalAlignment = Alignment.CenterVertically) {
-        Text(title, Modifier.weight(1f), fontSize = V2TextSizes.Body)
-        com.csqtt.client.ui.v2.components.V2Switch(checked, onChange, enabled = enabled)
-    }
-}
-
-/** Компактная плашка сохранённого сервера, который сейчас не выбран. */
-@Composable
 private fun V2CompactServerCard(
     server: DeployServerInfo,
     onClick: () -> Unit,
@@ -1541,12 +1720,12 @@ private fun V2CompactServerCard(
             .replace(Regex("(?i)^csqtt\\s*"), "")
             .replace(Regex("^[vV]\\s*([vV]\\s*)?"), "")
             .trim()
-            .ifBlank { if (server.configured) "—" else "2.5.0" }
+            .ifBlank { "—" }
     }
     V2Card(
         modifier = modifier.fillMaxWidth(),
         shape = V2Shapes.Hero,
-        color = colors.surface,
+        color = colors.bottomSurface,
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
         onClick = onClick,
     ) {
@@ -1564,7 +1743,7 @@ private fun V2CompactServerCard(
                     modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontFamily = V2VersionFamily,
-                        fontWeight = FontWeight.Normal,
+                        fontWeight = FontWeight.Bold,
                         fontSize = 17.sp,
                     ),
                     color = colors.textPrimary,
@@ -1628,14 +1807,14 @@ private fun V2ServerItemCard(
             .replace(Regex("(?i)^csqtt\\s*"), "")
             .replace(Regex("^[vV]\\s*([vV]\\s*)?"), "")
             .trim()
-            .ifBlank { if (configured) "—" else "2.5.0" }
+            .ifBlank { "—" }
     }
     val panelAvailable = known?.panelAvailable
 
     V2Card(
         modifier = modifier.fillMaxWidth(),
         shape = V2Shapes.Hero,
-        color = colors.surface,
+        color = colors.bottomSurface,
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
         onClick = onClick,
     ) {
@@ -1654,7 +1833,7 @@ private fun V2ServerItemCard(
                     modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontFamily = V2VersionFamily,
-                        fontWeight = FontWeight.Normal,
+                        fontWeight = FontWeight.Bold,
                         fontSize = 17.sp,
                     ),
                     color = colors.textPrimary,
@@ -1746,7 +1925,7 @@ private fun V2ServerItemCard(
                             text = "Опрос SSH…",
                             style = MaterialTheme.typography.bodySmall.copy(
                                 fontFamily = V2BodyFamily,
-                                fontWeight = FontWeight.Normal,
+                                fontWeight = FontWeight.Bold,
                             ),
                             color = colors.accent,
                         )
@@ -1764,7 +1943,7 @@ private fun V2ServerItemCard(
                                 text = "Не удалось подключиться: ${result.message}",
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     fontFamily = V2BodyFamily,
-                                    fontSize = V2TextSizes.Secondary,
+                                    fontSize = 13.sp,
                                 ),
                                 color = colors.textSecondary,
                             )
@@ -1811,7 +1990,7 @@ private fun V2ServerItemCard(
                                         text = result.message,
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontFamily = V2DisplayFamily,
-                                            fontWeight = FontWeight.Normal,
+                                            fontWeight = FontWeight.Bold,
                                         ),
                                         color = if (isServiceActive) colors.accent else colors.textPrimary,
                                     )
@@ -1834,7 +2013,7 @@ private fun V2ServerItemCard(
                                     text = result.arch.ifBlank { "Linux (unknown)" },
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = V2VersionFamily,
-                                        fontWeight = FontWeight.Normal,
+                                        fontWeight = FontWeight.Bold,
                                     ),
                                     color = colors.textPrimary,
                                 )
@@ -1857,7 +2036,7 @@ private fun V2ServerItemCard(
                                     text = comparableServerVersion(result.installedVersion).ifBlank { result.installedVersion.ifBlank { "—" } },
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = V2VersionFamily,
-                                        fontWeight = FontWeight.Normal,
+                                        fontWeight = FontWeight.Bold,
                                     ),
                                     color = colors.textPrimary,
                                 )
@@ -1931,7 +2110,7 @@ private fun V2IpPill(
                 text = "IP",
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = V2DisplayFamily,
-                    fontWeight = FontWeight.Normal,
+                    fontWeight = FontWeight.ExtraBold,
                     fontSize = 11.sp,
                 ),
                 color = V2Palette.InkDark,
@@ -1942,7 +2121,7 @@ private fun V2IpPill(
             text = ip,
             style = MaterialTheme.typography.labelLarge.copy(
                 fontFamily = V2DisplayFamily,
-                fontWeight = FontWeight.Normal,
+                fontWeight = FontWeight.Bold,
                 fontSize = 13.5.sp,
             ),
             color = V2Palette.OnInkDark,
@@ -1979,8 +2158,8 @@ private fun V2StatusPill(
                 text = if (configured) "Развёрнут" else "Не развёрнут",
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontFamily = V2DisplayFamily,
-                    fontWeight = FontWeight.Normal,
-                    fontSize = V2TextSizes.Secondary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
                 ),
                 color = if (configured) colors.textPrimary else colors.textMuted,
                 maxLines = 1,
@@ -2017,8 +2196,8 @@ private fun V2ServerVersionPill(
                     text = "v",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = V2DisplayFamily,
-                        fontWeight = FontWeight.Normal,
-                        fontSize = V2TextSizes.Secondary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
                     ),
                     color = colors.accent,
                 )
@@ -2027,8 +2206,8 @@ private fun V2ServerVersionPill(
                 text = versionText,
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontFamily = V2VersionFamily,
-                    fontWeight = FontWeight.Normal,
-                    fontSize = V2TextSizes.Secondary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
                 ),
                 color = colors.textPrimary,
                 maxLines = 1,
@@ -2085,8 +2264,8 @@ private fun V2OpenPanelPill(
                 text = if (isUnavailable) "Панель недоступна" else "Веб-панель",
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontFamily = V2DisplayFamily,
-                    fontWeight = FontWeight.Normal,
-                    fontSize = V2TextSizes.Secondary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
                 ),
                 color = if (active) colors.textPrimary else colors.textMuted,
                 maxLines = 1,
@@ -2143,8 +2322,8 @@ private fun V2DeployActionMenuItem(
                     text = title,
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontFamily = V2DisplayFamily,
-                        fontWeight = FontWeight.Normal,
-                        fontSize = V2TextSizes.Body,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
                     ),
                     color = titleColor,
                 )
@@ -2152,7 +2331,7 @@ private fun V2DeployActionMenuItem(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall.copy(
                         fontFamily = V2BodyFamily,
-                        fontSize = V2TextSizes.Secondary,
+                        fontSize = 12.sp,
                     ),
                     color = colors.textMuted,
                 )

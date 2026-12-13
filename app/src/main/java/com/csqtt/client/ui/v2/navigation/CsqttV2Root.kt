@@ -12,12 +12,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -30,13 +28,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.csqtt.client.AppReleaseInfo
 import com.csqtt.client.BuildConfig
 import com.csqtt.client.CsqttConstants
 import com.csqtt.client.DEFAULT_UPDATE_CHECK_INTERVAL_HOURS
 import com.csqtt.client.SettingsStore
-import com.csqtt.client.DeploySettingsSnapshot
 import com.csqtt.client.SubscriptionSync
 import com.csqtt.client.TunnelManager
 import com.csqtt.client.UPDATE_CHECK_NEVER
@@ -51,7 +51,6 @@ import com.csqtt.client.ui.v2.components.V2Tab
 import com.csqtt.client.ui.v2.design.CsqttV2Theme
 import com.csqtt.client.ui.v2.design.V2Sizes
 import com.csqtt.client.ui.v2.design.V2Theme
-import com.csqtt.client.UiDesignPresets
 import com.csqtt.client.ui.v2.design.V2Transitions
 import com.csqtt.client.ui.v2.dialogs.V2AppUpdateDialog
 import com.csqtt.client.ui.v2.dialogs.V2ResourceHud
@@ -59,14 +58,10 @@ import com.csqtt.client.ui.v2.dialogs.V2ResourceSheet
 import com.csqtt.client.ui.v2.dialogs.V2VersionSheet
 import com.csqtt.client.ui.v2.screens.connection.V2ConnectionScreen
 import com.csqtt.client.ui.v2.screens.deploy.V2DeployScreen
-import com.csqtt.client.ui.v2.screens.deploy.V2DeployCheckState
 import com.csqtt.client.ui.v2.screens.logs.V2LogsScreen
 import com.csqtt.client.ui.v2.screens.routing.V2RoutingScreen
 import com.csqtt.client.ui.v2.screens.settings.V2AboutScreen
 import com.csqtt.client.ui.v2.screens.settings.V2SettingsScreen
-import com.csqtt.client.ui.v2.screens.settings.HappTunnelScreen
-import com.csqtt.client.ui.v2.screens.settings.TunnelDraftCache
-import com.csqtt.client.ui.v2.screens.settings.HappSettingsScreen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
@@ -81,9 +76,7 @@ fun CsqttV2Root(
     onVkAuthRequested: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val themeMode by settingsStore.themeMode.collectAsStateWithLifecycle(initialValue = CsqttConstants.Theme.MODE_DARK)
-    val design by settingsStore.uiDesign.collectAsStateWithLifecycle(initialValue = UiDesignPresets.DEFAULT)
-    val uiScalePercent by settingsStore.uiScalePercent.collectAsStateWithLifecycle(initialValue = 100)
+    val themeMode by settingsStore.themeMode.collectAsStateWithLifecycle(initialValue = CsqttConstants.Theme.MODE_LIGHT)
     val isSystemDark = isSystemInDarkTheme()
     val isDark = when (themeMode) {
         CsqttConstants.Theme.MODE_LIGHT -> false
@@ -92,25 +85,23 @@ fun CsqttV2Root(
     }
     CsqttV2Theme(
         darkTheme = isDark,
-        themePalette = UiDesignPresets.darkPalette(design),
-        uiScalePercent = uiScalePercent,
     ) {
         val colors = V2Theme.colors
         val context = LocalContext.current.applicationContext
+        val lifecycleOwner = LocalLifecycleOwner.current
         val scope = rememberCoroutineScope()
-        val tunnelSnapshot by settingsStore.tunnelScreenSnapshot.collectAsStateWithLifecycle(initialValue = null)
-        val tunnelDraftCache = remember(settingsStore) { TunnelDraftCache() }
-        val ownerMode by settingsStore.uiOwnerMode.collectAsStateWithLifecycle(initialValue = false)
         val deployStore = remember(context) { SettingsStore(context, deployScope = true) }
-        // Keep this store's own snapshot ready, without reviving a saved form from another VPS.
-        val deploySettings by deployStore.deploySettingsSnapshot.collectAsStateWithLifecycle(DeploySettingsSnapshot())
-        val deployCheckState = remember(deploySettings.profile) { V2DeployCheckState() }
-        val participantShowLogs by settingsStore.participantShowLogs.collectAsStateWithLifecycle(false)
+        val deploySettings by deployStore.deploySettingsSnapshot.collectAsStateWithLifecycle(com.csqtt.client.DeploySettingsSnapshot())
+        val deployCheckState = remember(deploySettings.profile) { com.csqtt.client.ui.v2.screens.deploy.V2DeployCheckState() }
+        val ownerMode by settingsStore.uiOwnerMode.collectAsStateWithLifecycle(initialValue = false)
+        val participantShowLogs by settingsStore.participantShowLogs.collectAsStateWithLifecycle(
+            initialValue = false,
+        )
         val tabs = remember(ownerMode, participantShowLogs) {
             V2Tab.entries.filter { tab ->
                 when (tab) {
                     V2Tab.Deploy -> ownerMode
-                    V2Tab.Logs -> participantShowLogs
+                    V2Tab.Logs -> ownerMode || participantShowLogs
                     else -> true
                 }
             }
@@ -118,21 +109,13 @@ fun CsqttV2Root(
         var selectedTabName by rememberSaveable { mutableStateOf(V2Tab.Connection.name) }
         val tabStateHolder = rememberSaveableStateHolder()
         var overlay by rememberSaveable { mutableStateOf<String?>(null) }
-        val openWifiHome by com.csqtt.client.WifiDiscovery.openHome.collectAsStateWithLifecycle()
-        LaunchedEffect(openWifiHome) {
-            if (openWifiHome) {
-                overlay = null
-                selectedTabName = V2Tab.Connection.name
-                com.csqtt.client.WifiDiscovery.openHome.value = false
-            }
-        }
         var profilePickerRequest by rememberSaveable { mutableIntStateOf(0) }
         var pendingRelease by remember { mutableStateOf<AppReleaseInfo?>(null) }
         var showVersionSheet by rememberSaveable { mutableStateOf(false) }
         var showResourceSheet by rememberSaveable { mutableStateOf(false) }
         var floatingHudEnabled by rememberSaveable { mutableStateOf(false) }
-        val version = remember { "V ${BuildConfig.VERSION_NAME.removePrefix("v").substringBefore('-')}" }
-        val currentVersion = remember { "v${BuildConfig.VERSION_NAME.removePrefix("v").substringBefore('-')}" }
+        val version = remember { "V ${BuildConfig.VERSION_NAME.removePrefix("v")}" }
+        val currentVersion = remember { "v${BuildConfig.VERSION_NAME.removePrefix("v")}" }
         val selectedTab = remember(tabs, selectedTabName) {
             tabs.firstOrNull { it.name == selectedTabName } ?: tabs.first()
         }
@@ -140,6 +123,15 @@ fun CsqttV2Root(
         LaunchedEffect(selectedTab) {
             selectedTabName = selectedTab.name
             if (selectedTab == V2Tab.Logs) TunnelManager.clearUnreadErrors()
+        }
+
+        LaunchedEffect(lifecycleOwner) {
+            lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (isActive) {
+                    SubscriptionSync.refreshDue(settingsStore)
+                    delay(30_000L)
+                }
+            }
         }
 
         LaunchedEffect(Unit) {
@@ -238,7 +230,7 @@ fun CsqttV2Root(
             modifier = modifier
                 .fillMaxSize()
                 .background(colors.background)
-                .windowInsetsPadding(WindowInsets.systemBars),
+                .windowInsetsPadding(WindowInsets.safeDrawing),
         ) {
             AnimatedContent(
                 targetState = overlay,
@@ -259,24 +251,31 @@ fun CsqttV2Root(
                 modifier = Modifier.fillMaxSize(),
             ) { currentOverlay ->
                 when (currentOverlay) {
-                    OVERLAY_SETTINGS -> HappSettingsScreen(
+                    OVERLAY_SETTINGS -> V2SettingsScreen(
                         settingsStore = settingsStore,
                         version = version,
                         onBack = { overlay = null },
                         onAbout = { overlay = OVERLAY_ABOUT },
-                        onOpenResourceMonitor = { showResourceSheet = true },
-                        onVersionClick = { showVersionSheet = true },
+                        onVkAuthRequested = onVkAuthRequested,
                     )
 
                     OVERLAY_ABOUT -> V2AboutScreen(
                         version = version,
                         onBack = { overlay = OVERLAY_SETTINGS },
+                        onCheckUpdates = { showVersionSheet = true },
                     )
 
                     else -> Column(modifier = Modifier.fillMaxSize()) {
-                        Box(modifier = Modifier.weight(1f).imePadding()) {
-                            key(selectedTab) {
-                                val tab = selectedTab
+                        Box(modifier = Modifier.weight(1f)) {
+                            AnimatedContent(
+                                targetState = selectedTab,
+                                transitionSpec = {
+                                    val isForward = targetState.ordinal > initialState.ordinal
+                                    V2Transitions.tabTransition(isForward = isForward)
+                                },
+                                label = "v2_tab_transition",
+                                modifier = Modifier.fillMaxSize(),
+                            ) { tab ->
                                 tabStateHolder.SaveableStateProvider(key = tab.name) {
                                     when (tab) {
                                         V2Tab.Connection -> V2ConnectionScreen(
@@ -287,11 +286,10 @@ fun CsqttV2Root(
                                             onOpenResourceMonitor = { showResourceSheet = true },
                                             profilePickerRequest = profilePickerRequest,
                                             onInvalidConfiguration = {
-                                                selectedTabName = V2Tab.Tunnel.name
+                                                selectedTabName = V2Tab.Connection.name
+                                                profilePickerRequest += 1
                                             },
                                         )
-
-                                        V2Tab.Tunnel -> HappTunnelScreen(settingsStore, version, { overlay = OVERLAY_SETTINGS }, onVkAuthRequested, tunnelSnapshot, tunnelDraftCache)
 
                                         V2Tab.Logs -> V2LogsScreen(
                                             version = version,
@@ -325,7 +323,7 @@ fun CsqttV2Root(
                             },
                             tabs = tabs,
                             modifier = Modifier.padding(
-                                horizontal = 8.dp,
+                                horizontal = V2Sizes.ScreenPadding,
                                 vertical = 8.dp,
                             ),
                         )

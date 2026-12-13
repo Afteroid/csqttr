@@ -115,8 +115,6 @@ internal suspend fun SettingsStore.knownProfileEndpoints(): Map<ProfileEndpoint,
     return owners
 }
 
-internal const val IMPORT_NO_PASSWORD = "В ссылке нет пароля туннеля — профиль не добавлен"
-
 /**
  * Parses any csqtt:// link (plain or encrypted) into separate peer/port, password,
  * VK credentials and worker limit before saving it as a regular owner profile.
@@ -125,9 +123,9 @@ internal suspend fun SettingsStore.saveImportedLink(
     profile: Int,
     rawLink: String,
     customName: String? = null,
-): Boolean {
-    val parsed = parseCsqttLink(rawLink) ?: return false
-    return saveImportedConnection(
+) {
+    val parsed = parseCsqttLink(rawLink) ?: return
+    saveImportedConnection(
         profile = profile,
         imported = ImportedConnectionSettings(
             host = parsed.host,
@@ -138,7 +136,6 @@ internal suspend fun SettingsStore.saveImportedLink(
             power = parsed.power,
             name = customName?.trim()?.ifBlank { null } ?: parsed.host,
         ),
-        participantLink = rawLink.takeIf { parsed.hashes.isNotEmpty() },
     )
 }
 
@@ -305,7 +302,7 @@ private fun V2AddProfileMenuItem(
                     text = title,
                     style = MaterialTheme.typography.bodyLarge.copy(
                         fontFamily = V2BodyFamily,
-                        fontWeight = FontWeight.Normal,
+                        fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,
                     ),
                     color = colors.textPrimary,
@@ -511,7 +508,7 @@ fun V2SubscriptionImportDialog(
                     text = "Скачивать по HTTP",
                     style = MaterialTheme.typography.bodyLarge.copy(
                         fontFamily = V2BodyFamily,
-                        fontWeight = FontWeight.Normal,
+                        fontWeight = FontWeight.SemiBold,
                         fontSize = 15.sp,
                     ),
                     color = if (!busy) colors.textPrimary else colors.textMuted,
@@ -542,7 +539,7 @@ fun V2SubscriptionImportDialog(
                         text = data.title,
                         style = MaterialTheme.typography.titleSmall.copy(
                             fontFamily = V2BodyFamily,
-                            fontWeight = FontWeight.Normal,
+                            fontWeight = FontWeight.Bold,
                         ),
                         color = colors.textPrimary,
                         maxLines = 2,
@@ -564,7 +561,7 @@ fun V2SubscriptionImportDialog(
                                     text = node.name,
                                     style = MaterialTheme.typography.bodyMedium.copy(
                                         fontFamily = V2BodyFamily,
-                                        fontWeight = FontWeight.Normal,
+                                        fontWeight = FontWeight.Bold,
                                     ),
                                     color = colors.textPrimary,
                                     maxLines = 1,

@@ -161,75 +161,22 @@ class MainActivity : ComponentActivity() {
             val authContext = LocalContext.current.applicationContext
             val authScope = rememberCoroutineScope()
             val uiStateHolder = rememberSaveableStateHolder()
-            val design by appSettingsStore.uiDesign.collectAsStateWithLifecycle<String?>(initialValue = null)
-            val chosenTheme by appSettingsStore.themeMode.collectAsStateWithLifecycle("dark")
-            val dark = when (chosenTheme) { "dark" -> true; "light" -> false; else -> androidx.compose.foundation.isSystemInDarkTheme() }
+            val chosenTheme by appSettingsStore.themeMode.collectAsStateWithLifecycle(CsqttConstants.Theme.MODE_LIGHT)
+            val dark = when (chosenTheme) {
+                CsqttConstants.Theme.MODE_DARK -> true
+                CsqttConstants.Theme.MODE_LIGHT -> false
+                else -> androidx.compose.foundation.isSystemInDarkTheme()
+            }
             if (renderUi) {
-                uiStateHolder.SaveableStateProvider("main_ui_${if (design == null) "loading" else if (design == "classic") "classic" else "v2"}") {
-            val settingsStore = remember { appSettingsStore }
-            if (design == null) {
-                // Wait for the stored choice instead of briefly drawing the other design.
-            } else if (design != "classic") {
-                CsqttV2Root(
-                    settingsStore = settingsStore,
-                    onVkAuthRequested = { showVkAccountsDialog = true },
-                )
-            } else {
-            val themeMode by settingsStore.themeMode.collectAsStateWithLifecycle(initialValue = CsqttConstants.Theme.MODE_DARK)
-            val activeFingerprint by settingsStore.selectedFingerprint.collectAsStateWithLifecycle(initialValue = CsqttConstants.Tunnel.DEFAULT_FINGERPRINT)
-            val scope = rememberCoroutineScope()
-
-            val baseDensity = LocalDensity.current
-            val fixedDensity = remember(baseDensity.density) { Density(baseDensity.density, 1f) }
-
-            CompositionLocalProvider(LocalDensity provides fixedDensity) {
-            CSQTTTheme(themeMode = themeMode) {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background,
-                ) {
-                    MainScreen(
-                        settingsStore = settingsStore,
-                        themeMode = themeMode,
-                        onThemeChange = { mode ->
-                            scope.launch {
-                                settingsStore.saveThemeMode(mode)
-                            }
-                        },
-                        activeFingerprint = activeFingerprint,
-                        onFingerprintChange = { fp ->
-                            scope.launch { settingsStore.saveFingerprint(fp) }
-                        },
+                uiStateHolder.SaveableStateProvider("main_ui_v2") {
+                    CsqttV2Root(
+                        settingsStore = appSettingsStore,
                         onVkAuthRequested = { showVkAccountsDialog = true },
                     )
-                    // A csqtt:// link, the classic way: confirm, then it replaces the current configuration. It stays
-                    // pending until the user chooses, so the dialog survives a rotation instead of losing the link.
-                    pendingDeepLink?.let { raw ->
-                        val link = remember(raw) { parseCsqttLink(raw) } ?: return@let
-                        AlertDialog(
-                            onDismissRequest = { pendingDeepLink = null },
-                            title = { Text("Импорт конфигурации CSQTT") },
-                            text = { Text("Хост: ${link.host}\nPeer: ${link.port}\n\nЗаменить текущую конфигурацию?") },
-                            confirmButton = {
-                                TextButton(onClick = {
-                                    pendingDeepLink = null
-                                    scope.launch {
-                                        settingsStore.saveCsqttParticipantLink(raw)
-                                        authContext.showRaisedToast("Конфигурация CSQTT успешно подключена", Toast.LENGTH_SHORT)
-                                    }
-                                }) { Text("Импортировать") }
-                            },
-                            dismissButton = { TextButton(onClick = { pendingDeepLink = null }) { Text("Отмена") } },
-                        )
-                    }
-                }
-            }
-            }
-            }
                 }
             }
             if (showVkAccountsDialog) {
-                com.csqtt.client.ui.v2.design.CsqttV2Theme(darkTheme = dark, themePalette = UiDesignPresets.darkPalette(design ?: UiDesignPresets.DEFAULT)) {
+                com.csqtt.client.ui.v2.design.CsqttV2Theme(darkTheme = dark) {
                     com.csqtt.client.ui.v2.dialogs.V2VkAccountsDialog(
                         store = appSettingsStore,
                         onAuthorize = { choose ->
@@ -258,14 +205,12 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
-                if (design == "classic") CSQTTTheme(themeMode = chosenTheme) {
-                    com.csqtt.client.ui.legacy.dialogs.VkAuthDialog(onToken, onDismiss = { showVkAuthDialog = false }, chooseAccount = chooseVkAccount)
-                } else com.csqtt.client.ui.v2.design.CsqttV2Theme(darkTheme = dark, themePalette = UiDesignPresets.darkPalette(design ?: UiDesignPresets.DEFAULT)) {
+                com.csqtt.client.ui.v2.design.CsqttV2Theme(darkTheme = dark) {
                     VkAuthDialog(onToken, onDismiss = { showVkAuthDialog = false }, chooseAccount = chooseVkAccount)
                 }
             }
             val pendingLink = pendingDeepLink
-            if (pendingLink != null && design == "v2") {
+            if (pendingLink != null) {
                 com.csqtt.client.ui.v2.design.CsqttV2Theme(darkTheme = dark) {
                 com.csqtt.client.ui.v2.dialogs.V2BrowserImportDialog(
                     rawLink = pendingLink,

@@ -75,7 +75,7 @@ fun CsqttScreen(
                     )
                     Icon(
                         painter = painterResource(id = R.drawable.ic_v250_by_amurcanov),
-                        contentDescription = "v2.5.0 by amurcanov",
+                        contentDescription = "v${com.csqtt.client.BuildConfig.VERSION_NAME} by amurcanov",
                         tint = Color.Unspecified,
                         modifier = Modifier.height(13.dp)
                     )

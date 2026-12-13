@@ -3,7 +3,7 @@
 <!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -->
 
 <resources>
-    <string name="app_name">CSQTT</string>
+    <string name="app_name">CSQTTR</string>
     <string name="widget_disconnected">Отключено</string>
     <string name="widget_toggle_vpn">Переключить VPN</string>
     <string name="nav_connection">Подкл.</string>

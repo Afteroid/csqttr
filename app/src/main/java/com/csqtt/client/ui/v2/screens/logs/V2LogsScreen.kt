@@ -1,6 +1,5 @@
 package com.csqtt.client.ui.v2.screens.logs
 
-import com.csqtt.client.ui.v2.design.V2TextSizes
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -32,17 +31,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -54,12 +45,9 @@ import com.csqtt.client.DeployManager
 import com.csqtt.client.LogEntry
 import com.csqtt.client.LogLevel
 import com.csqtt.client.TunnelManager
-import com.csqtt.client.SettingsStore
 import com.csqtt.client.showRaisedToast
 import com.csqtt.client.ui.v2.components.V2Card
 import com.csqtt.client.ui.v2.components.V2TopBar
-import com.csqtt.client.ui.v2.components.V2AdaptiveScreen
-import com.csqtt.client.ui.v2.components.LocalV2AdaptiveMetrics
 import com.csqtt.client.ui.v2.components.V2TransparentIconButton
 import com.csqtt.client.ui.v2.design.V2MonoFamily
 import com.csqtt.client.ui.v2.design.V2Palette
@@ -77,11 +65,8 @@ fun V2LogsScreen(
     onVersionClick: (() -> Unit)? = null,
 ) {
     val colors = V2Theme.colors
-    var level by rememberSaveable { mutableStateOf("Обычные") }
-    var source by rememberSaveable { mutableStateOf("Все события") }
-    val context = LocalContext.current
 
-    V2AdaptiveScreen(
+    Column(
         modifier = modifier
             .fillMaxSize()
             .padding(horizontal = V2Sizes.ScreenPadding),
@@ -92,46 +77,31 @@ fun V2LogsScreen(
             onSettings = onSettings,
             onVersionClick = onVersionClick,
         )
-        Row(Modifier.fillMaxWidth().padding(vertical = LocalV2AdaptiveMetrics.current.gap / 2), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LogFilterMenu(level, logLevels, { level = it }, Modifier.weight(1f))
-            LogFilterMenu(source, logSources, { source = it }, Modifier.weight(1f))
-        }
         V2Card(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(bottom = 10.dp).testTag("logs-card"),
-            color = colors.surface,
+                .padding(bottom = 10.dp),
+            color = colors.bottomSurface,
             contentColor = colors.textPrimary,
             shape = RoundedCornerShape(26.dp),
             borderColor = null,
             contentPadding = PaddingValues(0.dp),
             contentModifier = Modifier.fillMaxSize(),
         ) {
-            V2LogsTerminal(level, source)
+            V2LogsTerminal()
         }
     }
 }
 
 @Composable
-private fun LogFilterMenu(selected: String, options: List<String>, onSelect: (String) -> Unit, modifier: Modifier) {
-    var expanded by remember { mutableStateOf(false) }
-    Box(modifier) {
-        TextButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) { Text("$selected ▾", fontSize = V2TextSizes.Action) }
-        DropdownMenu(expanded, { expanded = false }) {
-            options.forEach { item -> DropdownMenuItem(text = { Text(item) }, onClick = { onSelect(item); expanded = false }) }
-        }
-    }
-}
-
-@Composable
-private fun V2LogsTerminal(levelFilter: String, sourceFilter: String) {
+private fun V2LogsTerminal() {
     val context = LocalContext.current
-    val currentLogs = TunnelManager.logs.mapNotNull { filterLogEntry(it, levelFilter, sourceFilter) }
+    val currentLogs = TunnelManager.logs
     val listState = rememberLazyListState()
     val isDeploying by DeployManager.isDeploying.collectAsStateWithLifecycle()
 
-    LaunchedEffect(currentLogs.size, isDeploying, levelFilter, sourceFilter) {
+    LaunchedEffect(currentLogs.size, isDeploying) {
         if (isDeploying) {
             val latestDeployIndex = currentLogs.indexOfLast { it.key.startsWith("deploy_") }
             if (latestDeployIndex >= 0) listState.animateScrollToItem(latestDeployIndex)
@@ -141,7 +111,6 @@ private fun V2LogsTerminal(levelFilter: String, sourceFilter: String) {
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        if (currentLogs.isEmpty()) Text("Событий пока нет", color = V2Theme.colors.textSecondary, modifier = Modifier.align(Alignment.Center), fontSize = V2TextSizes.Secondary)
         if (currentLogs.isNotEmpty()) {
             LazyColumn(
                 state = listState,
@@ -303,29 +272,30 @@ private fun V2LogLine(
     modifier: Modifier = Modifier,
 ) {
     val colors = V2Theme.colors
-    val level = effectiveLogLevel(entry)
+    val level = entry.level ?: when {
+        entry.isError -> LogLevel.ERR
+        entry.priority <= 2 -> LogLevel.OK
+        entry.priority <= 4 -> LogLevel.DBG
+        entry.priority <= 6 -> LogLevel.NET
+        else -> LogLevel.LOG
+    }
 
     val (rawTag, body) = parseMessageTag(entry.message, level)
     val isError = isErrorLog(rawTag, level, entry.isError)
-    val light = colors.background.luminance() > 0.5f
-    val errorColor = if(light) Color(0xFFB32626) else Color(0xFFFF897D)
-    val successColor = if(light) Color(0xFF186C3C) else Color(0xFF4ADE80)
 
     // Harmonious palette-based tag colors (no harsh bright red / green)
-    val green = isGreenLog(rawTag, level, entry.isError)
-    val tagBg = if(light) when { isError -> Color(0xFFFBE2E2); green -> Color(0xFFE1F3E7); else -> Color(0xFFE4EEFC) }
-        else when { isError -> Color(0xFF3E1218); green -> Color(0xFF052E16); else -> Color(0xFF0A223D) }
-    val tagText = when { isError -> errorColor; green -> successColor; light -> colors.accent; else -> Color(0xFF3DBFFD) }
+    val tagBg = if (isError) colors.accentSoft else colors.surfaceElevated
+    val tagText = if (isError) colors.contrast else colors.accent
 
     // Clean legible text from the theme palette
-    val bodyColor = when { isError -> errorColor; green -> successColor; level == LogLevel.DBG -> colors.textSecondary; else -> colors.textPrimary }
+    val bodyColor = colors.textPrimary
 
     val annotatedBody = remember(body, bodyColor, colors.accent, colors.contrast) {
         parseAnsiLogBody(
             text = body,
             defaultColor = bodyColor,
-            accentColor = successColor,
-            contrastColor = errorColor,
+            accentColor = colors.accent,
+            contrastColor = colors.contrast,
         )
     }
 
@@ -351,7 +321,7 @@ private fun V2LogLine(
                     text = rawTag.uppercase(),
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 10.sp,
-                        fontWeight = FontWeight.Normal,
+                        fontWeight = FontWeight.Bold,
                         letterSpacing = 0.5.sp,
                     ),
                     fontFamily = V2MonoFamily,
@@ -368,14 +338,14 @@ private fun V2LogLine(
                 lineHeight = 17.sp,
             ),
             fontFamily = V2MonoFamily,
-            fontWeight = FontWeight.Normal,
+            fontWeight = if (isError) FontWeight.Medium else FontWeight.Normal,
             modifier = Modifier.weight(1f),
         )
 
         if (entry.count > 1) {
             Surface(
                 shape = V2Shapes.Pill,
-                color = colors.surface,
+                color = colors.surfaceElevated,
                 contentColor = colors.textSecondary,
                 border = null,
                 modifier = Modifier.defaultMinSize(minHeight = 18.dp),
@@ -388,7 +358,7 @@ private fun V2LogLine(
                         text = "x${entry.count}",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 10.sp,
-                            fontWeight = FontWeight.Normal,
+                            fontWeight = FontWeight.Medium,
                         ),
                         fontFamily = V2MonoFamily,
                         maxLines = 1,

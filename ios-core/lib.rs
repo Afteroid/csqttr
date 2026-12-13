@@ -23,6 +23,8 @@ pub mod wire_protocol;
 // ----- rust-client/ (crate-level modules) -----
 #[path = "../rust-client/auth.rs"]
 mod auth;
+#[path = "../rust-client/teams.rs"]
+mod teams;
 #[path = "../rust-client/captcha.rs"]
 mod captcha;
 #[path = "../rust-client/captcha_slider.rs"]
@@ -61,6 +63,10 @@ mod sni;
 mod srtp_mode;
 #[path = "../rust-client/stats.rs"]
 mod stats;
+#[path = "../rust-client/stream_diagnostics.rs"]
+mod stream_diagnostics;
+#[path = "../rust-client/traffic_diagnostics.rs"]
+mod traffic_diagnostics;
 #[path = "../rust-client/stun_codec.rs"]
 mod stun_codec;
 #[path = "../rust-client/tun.rs"]
@@ -301,7 +307,7 @@ fn reject_auto_js(vk_hash_mode: &str, vk_auth_mode: &str) -> Result<(), anyhow::
 }
 
 async fn run_client(config: CsqttConfig) -> Result<(), anyhow::Error> {
-    use auth::VkAuth;
+    use auth::{VkAuth, VkProvider};
     use captcha::CaptchaSolver;
     use dispatcher::Dispatcher;
     use events::Events;
@@ -320,9 +326,13 @@ async fn run_client(config: CsqttConfig) -> Result<(), anyhow::Error> {
     };
     use wrap::derive_wrap_key;
 
-    reject_auto_js(&config.vk_hash_mode, &config.vk_auth_mode)?;
+    let workspace = config.vk_auth_mode.eq_ignore_ascii_case("workspace");
+    let provider = if workspace { VkProvider::Workspace } else { VkProvider::Calls };
+    if !workspace {
+        reject_auto_js(&config.vk_hash_mode, &config.vk_auth_mode)?;
+    }
 
-    if config.peer.is_empty() || config.vk.is_empty() {
+    if config.peer.is_empty() || (!workspace && config.vk.is_empty()) {
         anyhow::bail!("[iOS] Нужны peer и хеши VK");
     }
     if config.password.is_empty() {
@@ -337,7 +347,8 @@ async fn run_client(config: CsqttConfig) -> Result<(), anyhow::Error> {
     let client_wrap_key = wrap_key;
     let session_profile = profiles::random_profile(&config.fingerprint);
 
-    let hashes: Vec<_> = parse_hashes(&config.vk).into_iter().take(6).collect();
+    let hash_source = if workspace { "vk_teams" } else { &config.vk };
+    let hashes: Vec<_> = parse_hashes(hash_source).into_iter().take(6).collect();
 
     if hashes.is_empty() {
         anyhow::bail!("[КЛИЕНТ] Нет хешей VK");
@@ -363,6 +374,7 @@ async fn run_client(config: CsqttConfig) -> Result<(), anyhow::Error> {
         .collect();
 
     let auth = std::sync::Arc::new(VkAuth::new(
+        provider,
         &config.vk_auth_mode,
         session_profile,
         &client_ids,
@@ -647,7 +659,7 @@ pub extern "C" fn csqttr_run_extended(
         exact_workers,
     };
 
-    push_log("[iOS] Starting client (csqttr-core 2.5.2)".to_string());
+    push_log(format!("[iOS] Starting client (csqttr-core {})", env!("CARGO_PKG_VERSION")));
 
     let runtime_threads = runtime_worker_threads(config.workers as usize);
     let rt = match tokio::runtime::Builder::new_multi_thread()

@@ -26,10 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -52,7 +49,6 @@ fun V2PowerSlider(
     onInfo: (() -> Unit)? = null,
     fixedWorkers: Int? = null,
     modifier: Modifier = Modifier,
-    showHeader: Boolean = true,
 ) {
     val colors = V2Theme.colors
     val haptic = LocalHapticFeedback.current
@@ -82,19 +78,19 @@ fun V2PowerSlider(
 
     var isInteracting by remember { mutableStateOf(false) }
 
-    // Loading a saved profile is immediate; animate only an ongoing gesture.
+    // Smooth fluid animation when value snaps or changes
     val animatedValue by animateFloatAsState(
         targetValue = if (isFixed) fixedWorkers.toFloat() else localValue,
-        animationSpec = if (isInteracting) spring(
+        animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = if (isInteracting) 1400f else Spring.StiffnessMediumLow,
-        ) else androidx.compose.animation.core.snap(),
+        ),
         label = "power_slider_val",
     )
 
     // Tactile thumb expansion on interaction
     val thumbRadiusDp by animateDpAsState(
-        targetValue = if (isInteracting) 8.dp else 6.dp,
+        targetValue = if (isInteracting) 12.dp else 10.dp,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium,
@@ -104,31 +100,34 @@ fun V2PowerSlider(
 
     val currentOnValueChange by rememberUpdatedState(onValueChange)
 
-    val baseThumbRadiusPx = with(density) { 8.dp.toPx() }
-    val trackHeightPx = with(density) { 4.dp.toPx() }
-    val light = colors.background.luminance() > 0.5f
-    val trackColor = if(light) Color(0xFF8EB6E8) else colors.textSecondary.copy(alpha = 0.7f)
-    val activeTrackColor = if(light) colors.accent else Color(0xFF599BEE)
-    val thumbColor = if(light) colors.accent else colors.textPrimary
+    val baseThumbRadiusPx = with(density) { 10.dp.toPx() }
+    val trackHeightPx = with(density) { 9.dp.toPx() }
+    val dotRadiusPx = with(density) { 2.dp.toPx() }
+
+    val trackColor = Color(0xFF33383F)
+    val activeTrackColor = colors.accent
+    val dotInactiveColor = Color(0xFF203537)
+    val dotActiveColor = Color(0xFF141F24)
+    val thumbColor = Color(0xFFD9D9D9)
 
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         // Header row: "Мощность" + "50 потоков"
-        if (showHeader) Row(
+        Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = if (isFixed) "Потоки (лимит)" else "Потоки",
+                text = if (isFixed) "Мощность (лимит)" else "Мощность",
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontFamily = V2DisplayFamily,
-                    fontWeight = FontWeight.Normal,
+                    fontWeight = FontWeight.Bold,
                     fontSize = 16.sp,
                 ),
-                color = colors.accent,
+                color = colors.textPrimary,
                 modifier = if (onInfo != null) {
                     Modifier.clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -144,10 +143,10 @@ fun V2PowerSlider(
                 text = "${if (isFixed) fixedWorkers else localValue.toInt()} потоков",
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontFamily = V2DisplayFamily,
-                    fontWeight = FontWeight.Normal,
+                    fontWeight = FontWeight.Bold,
                     fontSize = 16.sp,
                 ),
-                color = colors.accent,
+                color = colors.textPrimary,
             )
         }
 
@@ -163,7 +162,7 @@ fun V2PowerSlider(
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp)
+                .height(34.dp)
                 .pointerInput(enabled, isFixed, validSteps) {
                     if (!enabled || isFixed) return@pointerInput
                     detectTapGestures(
@@ -240,14 +239,25 @@ fun V2PowerSlider(
                 )
             }
 
+            // 3. Draw discrete step dots along track
+            validSteps.forEach { step ->
+                val fraction = ((step - minStep) / range).coerceIn(0f, 1f)
+                val dotX = left + (right - left) * fraction
+                val isFilled = dotX <= thumbX
+                val dotC = if (isFilled) dotActiveColor else dotInactiveColor
+                drawCircle(
+                    color = dotC,
+                    radius = dotRadiusPx,
+                    center = Offset(dotX, centerY),
+                )
+            }
+
             // 4. Draw thumb handle with animated scale
-            val handleWidth = with(density) { thumbRadiusDp.toPx() }
-            val handleHeight = with(density) { 20.dp.toPx() }
-            drawRoundRect(
+            val currentThumbRadiusPx = with(density) { thumbRadiusDp.toPx() }
+            drawCircle(
                 color = if (enabled) thumbColor else thumbColor.copy(alpha = 0.5f),
-                topLeft = Offset(thumbX - handleWidth / 2, centerY - handleHeight / 2),
-                size = Size(handleWidth, handleHeight),
-                cornerRadius = CornerRadius(handleWidth / 2),
+                radius = currentThumbRadiusPx,
+                center = Offset(thumbX, centerY),
             )
         }
     }
