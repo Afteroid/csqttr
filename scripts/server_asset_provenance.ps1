@@ -18,12 +18,12 @@ else {
     $projectRoot = [IO.Path]::GetFullPath($Root)
 }
 
-$assetDirectory = Join-Path $projectRoot "app\src\main\assets"
+$assetDirectory = Join-Path $projectRoot "Output/server-cores"
 $manifestPath = Join-Path $assetDirectory "csqtt.server-provenance.json"
-$cargoTomlPath = Join-Path $projectRoot "rust-server\Cargo.toml"
-$cargoLockPath = Join-Path $projectRoot "rust-server\Cargo.lock"
-$wireProtocolPath = Join-Path $projectRoot "shared\wire_protocol.rs"
-$wireProtocolRevisionPath = Join-Path $projectRoot "rust-server\main.rs"
+$cargoTomlPath = Join-Path $projectRoot "Backend\rust-server\Cargo.toml"
+$cargoLockPath = Join-Path $projectRoot "Backend\rust-server\Cargo.lock"
+$wireProtocolPath = Join-Path $projectRoot "Backend\shared\wire_protocol.rs"
+$wireProtocolRevisionPath = Join-Path $projectRoot "Backend\rust-server\main.rs"
 $schema = "csqtt.server-asset-provenance.v2"
 $marker = "CSQTT_RUST_SERVER_PRODUCTION_V1"
 $assetSpecs = @(
@@ -102,14 +102,15 @@ function Get-WireProtocolRevision {
 
 function Get-BuildInputHash {
     $files = @(
-        (Join-Path $projectRoot "rust-server\build_linux.bat"),
-        (Join-Path $projectRoot "rust-server\build_linux.sh"),
+        (Join-Path $projectRoot "Backend\rust-server\build_linux.bat"),
+        (Join-Path $projectRoot "Backend\rust-server\build_linux.sh"),
         $cargoTomlPath,
         $cargoLockPath,
         $wireProtocolPath,
+        (Join-Path $projectRoot "Backend/domains.txt"),
         $PSCommandPath
     )
-    $files += Get-ChildItem -LiteralPath (Join-Path $projectRoot "rust-server") -File -Filter *.rs |
+    $files += Get-ChildItem -LiteralPath (Join-Path $projectRoot "Backend\rust-server") -File -Filter *.rs |
         ForEach-Object { $_.FullName }
     $rootPrefix = $projectRoot.TrimEnd([char[]]@('\', '/')) + [IO.Path]::DirectorySeparatorChar
     $builder = New-Object Text.StringBuilder
@@ -175,7 +176,7 @@ if ($Mode -eq "Write") {
     $manifest = [ordered]@{
         schema = $schema
         marker = $marker
-        producer = "rust-server/build_linux.bat"
+        producer = "Backend/rust-server/build_linux.sh"
         runtime = "rust"
         package = $package.Name
         version = $package.Version
@@ -203,7 +204,7 @@ catch {
 
 if ($manifest.schema -ne $schema -or
     $manifest.marker -ne $marker -or
-    $manifest.producer -ne "rust-server/build_linux.bat" -or
+    $manifest.producer -ne "Backend/rust-server/build_linux.sh" -or
     $manifest.runtime -ne "rust") {
     throw "Rust server provenance identity mismatch"
 }

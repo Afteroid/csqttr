@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -eo pipefail
 
-PROJECT_ROOT="/mnt/f/csqtt/csqtt-2.5.0"
-SERVER_BIN="$PROJECT_ROOT/app/src/main/assets/csqtt-linux-amd64"
-TEST_ELF="$PROJECT_ROOT/rust-server/target/x86_64-unknown-linux-musl/debug/deps/csqtt-a1c8eb2f8f054f72"
+PROJECT_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+SERVER_BIN="$PROJECT_ROOT/Output/server-cores/csqtt-linux-amd64"
+[[ -x "$SERVER_BIN" ]] || { echo "Run python3 build.py server-cores first." >&2; exit 1; }
 
 echo "============================================================"
 echo "CSQTT Linux Environment Diagnostics: $(cat /etc/os-release | grep PRETTY_NAME | cut -d= -f2 | tr -d '\"')"
@@ -14,21 +14,14 @@ pkill -9 -f csqtt-linux-amd64 2>/dev/null || true
 ip link delete csqtt1 2>/dev/null || true
 
 # 1. Native Server Tests
-echo -n "[1/4] Running 143 Native Server Tests: "
-TEST_OUT=$($TEST_ELF --test-threads=4 2>&1)
-if echo "$TEST_OUT" | grep -q "test result: ok. 143 passed"; then
-    echo "OK (143 passed, 0 failed)"
-else
-    echo "FAILED"
-    echo "$TEST_OUT" | tail -n 10
-    exit 1
-fi
+echo "[1/4] Running native server tests"
+(cd "$PROJECT_ROOT/Backend/rust-server" && cargo test --locked --target "$(rustc -vV | sed -n 's/^host: //p')")
 
 # 2. Standalone TUN & Web Panel
 echo -n "[2/4] Testing Standalone TUN (MTU 1500, qlen 1000) & HTTPS Web Panel: "
 rm -rf /tmp/csqtt-standalone-chk
 mkdir -p /tmp/csqtt-standalone-chk
-$SERVER_BIN --config-dir /tmp/csqtt-standalone-chk --web-port 46102 --listen 0.0.0.0:46100 >/tmp/csqtt-standalone-chk.log 2>&1 &
+"$SERVER_BIN" --config-dir /tmp/csqtt-standalone-chk --web-port 46102 --listen 0.0.0.0:46100 >/tmp/csqtt-standalone-chk.log 2>&1 &
 STANDALONE_PID=$!
 sleep 2
 
@@ -50,14 +43,14 @@ fi
 echo -n "[3/4] Testing Systemd Service Deployment: "
 rm -rf /tmp/csqtt-sysd-chk
 mkdir -p /tmp/csqtt-sysd-chk
-cat << 'EOF' > /etc/systemd/system/csqtt-test.service
+cat << EOF > /etc/systemd/system/csqtt-test.service
 [Unit]
 Description=CSQTT Test Service
 After=network.target
 
 [Service]
 Type=simple
-ExecStart=/mnt/f/csqtt/csqtt-2.5.0/app/src/main/assets/csqtt-linux-amd64 --config-dir /tmp/csqtt-sysd-chk --web-port 46202 --listen 0.0.0.0:46200
+ExecStart="$SERVER_BIN" --config-dir /tmp/csqtt-sysd-chk --web-port 46202 --listen 0.0.0.0:46200
 Restart=no
 LimitNOFILE=65535
 

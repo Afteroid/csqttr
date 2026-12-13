@@ -9,13 +9,13 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[2]
 COMPONENT = r"(?:0|[1-9][0-9]*)"
 VERSION = re.compile(rf"{COMPONENT}\.{COMPONENT}\.{COMPONENT}")
-GRADLE = ROOT / "app/build.gradle.kts"
+GRADLE = ROOT / "Frontend/app/build.gradle.kts"
 GRADLE_VERSION = re.compile(r'^([ \t]*versionName = ")[^"\n]+(")$', re.MULTILINE)
 GRADLE_CODE = re.compile(r'^([ \t]*versionCode = )\d+$', re.MULTILINE)
 CARGO_VERSION = re.compile(r'^([ \t]*version = ")[^"\n]+(")$', re.MULTILINE)
 INSTALLER_VERSION = re.compile(r'^(readonly SCRIPT_VERSION=")[^"\n]+(")$', re.MULTILINE)
 CRATES = ("rust-client", "ios-core", "rust-server")
-INSTALLERS = ("app/src/main/assets/deploy.sh", "tools/side-server/deploy-side.sh")
+INSTALLERS = ("Frontend/app/src/main/assets/deploy.sh", "Backend/side-server/deploy-side.sh")
 
 
 def replace_once(contents, pattern, replacement, path):
@@ -32,7 +32,7 @@ def set_version(version, code):
         updates[GRADLE] = replace_once(updates[GRADLE], GRADLE_CODE, rf"\g<1>{code}", GRADLE)
 
     for crate in CRATES:
-        manifest = ROOT / crate / "Cargo.toml"
+        manifest = ROOT / "Backend" / crate / "Cargo.toml"
         contents = manifest.read_text()
         package = tomllib.loads(contents)["package"]
         # Change only [package], leaving dependency and compatibility versions intact.

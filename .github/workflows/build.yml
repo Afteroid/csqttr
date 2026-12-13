@@ -12,11 +12,11 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
-  WORKING_DIR: rust-client
-  # ios-core лежит РЯДОМ с rust-client (csqttr-core/ios-core), shared/ тоже рядом.
+  WORKING_DIR: Backend/rust-client
+  # ios-core лежит РЯДОМ с rust-client (Backend/ios-core), shared/ тоже рядом.
   # Поэтому сборка идёт прямо из ios-core, а patch-пути в его Cargo.toml —
   # ../rust-client/vendor/... и ../shared/... — резолвятся корректно.
-  IOS_WORKING_DIR: ios-core
+  IOS_WORKING_DIR: Backend/ios-core
   NDK_VERSION: r26d
   ANDROID_PLATFORM: 26
 
@@ -346,16 +346,16 @@ jobs:
           NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
         run: |
           cargo ndk --target aarch64-linux-android --platform ${{ env.ANDROID_PLATFORM }} build --release
-          mkdir -p ../android-libs/arm64-v8a
-          cp target/aarch64-linux-android/release/client ../android-libs/arm64-v8a/libclient.so
-          chmod +x ../android-libs/arm64-v8a/libclient.so
+          mkdir -p ../../Output/android-core/arm64-v8a
+          cp target/aarch64-linux-android/release/client ../../Output/android-core/arm64-v8a/libclient.so
+          chmod +x ../../Output/android-core/arm64-v8a/libclient.so
         working-directory: ${{ env.WORKING_DIR }}
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: android-arm64-v8a
-          path: android-libs/arm64-v8a/libclient.so
+          path: Output/android-core/arm64-v8a/libclient.so
 
   # ============= ANDROID (armeabi-v7a) =============
   build-android-armv7:
@@ -397,16 +397,16 @@ jobs:
           NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
         run: |
           cargo ndk --target armv7-linux-androideabi --platform ${{ env.ANDROID_PLATFORM }} build --release
-          mkdir -p ../android-libs/armeabi-v7a
-          cp target/armv7-linux-androideabi/release/client ../android-libs/armeabi-v7a/libclient.so
-          chmod +x ../android-libs/armeabi-v7a/libclient.so
+          mkdir -p ../../Output/android-core/armeabi-v7a
+          cp target/armv7-linux-androideabi/release/client ../../Output/android-core/armeabi-v7a/libclient.so
+          chmod +x ../../Output/android-core/armeabi-v7a/libclient.so
         working-directory: ${{ env.WORKING_DIR }}
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: android-armeabi-v7a
-          path: android-libs/armeabi-v7a/libclient.so
+          path: Output/android-core/armeabi-v7a/libclient.so
 
   # ============= ANDROID (x86_64) =============
   build-android-x86_64:
@@ -448,21 +448,21 @@ jobs:
           NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
         run: |
           cargo ndk --target x86_64-linux-android --platform ${{ env.ANDROID_PLATFORM }} build --release
-          mkdir -p ../android-libs/x86_64
-          cp target/x86_64-linux-android/release/client ../android-libs/x86_64/libclient.so
-          chmod +x ../android-libs/x86_64/libclient.so
+          mkdir -p ../../Output/android-core/x86_64
+          cp target/x86_64-linux-android/release/client ../../Output/android-core/x86_64/libclient.so
+          chmod +x ../../Output/android-core/x86_64/libclient.so
         working-directory: ${{ env.WORKING_DIR }}
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: android-x86_64
-          path: android-libs/x86_64/libclient.so
+          path: Output/android-core/x86_64/libclient.so
 
   # ============= iOS SIMULATOR (x86_64) =============
-  # Собираем ios-core НА ЕГО МЕСТЕ (csqttr-core/ios-core), без копирования в rust-client.
+  # Собираем ios-core НА ЕГО МЕСТЕ (Backend/ios-core), без копирования в rust-client.
   # Patch-пути в ios-core/Cargo.toml (../rust-client/vendor/...) из ios-core/ резолвятся
-  # в csqttr-core/rust-client/vendor/... — это правильно.
+  # в Backend/rust-client/vendor/... — это правильно.
   build-ios-simulator:
     name: iOS Simulator (x86_64) - staticlib
     runs-on: macos-latest

@@ -1,11 +1,18 @@
-# PolyForm Noncommercial License 1.0.0
+# CSQTT-CUSTOM 1.0
 
-<https://polyformproject.org/licenses/noncommercial/1.0.0>
+A custom license based on the [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0).
 
 Required Notice: Copyright 2026 amurcanov.
 Required Notice: Commercial use of CSQTT requires a separate written license from the licensor.
 Required Notice: Redistributions and derivative works must retain attribution to the original CSQTT project and these notices.
 
+
+## Scope
+
+These terms apply to CSQTT code and materials that the licensor makes
+available under CSQTT-CUSTOM 1.0. Separate licenses for third-party
+components continue to apply to those components. These terms do not
+withdraw rights already granted under an earlier license.
 
 ## Acceptance
 
@@ -35,8 +42,8 @@ License](#changes-and-new-works-license).
 ## Notices
 
 You must ensure that anyone who gets a copy of any part of
-the software from you also gets a copy of these terms or the
-URL for them above, as well as copies of any plain-text lines
+the software from you also gets a copy of these terms and the
+accompanying `illegal.lst`, as well as copies of any plain-text lines
 beginning with `Required Notice:` that the licensor provided
 with the software.  For example:
 
@@ -74,6 +81,27 @@ organization, environmental protection organization,
 or government institution is use for a permitted purpose
 regardless of the source of funding or obligations resulting
 from the funding.
+
+## Restricted Clients
+
+A restricted client is a client named in the `illegal.lst` distributed
+with the copy of the software you received, or any fork or other
+derivative of a named client, including renamed versions. A client
+is also restricted if its incorporation, distribution, or use of
+the software violates these terms.
+
+The licenses granted here do not cover use of the software with or
+through a restricted client, including running or connecting through
+that client. They do not cover incorporation, adaptation, development,
+maintenance, or distribution of any part of the software in or for a
+restricted client.
+
+While a client is restricted, a person who uses the software with or
+through that client violates these terms. The [Violations](#violations)
+section applies equally to that user and to a developer of the client
+who violates these terms. This section controls even if the use would
+otherwise qualify as a permitted noncommercial, personal, or
+organizational use.
 
 ## Fair Use
 

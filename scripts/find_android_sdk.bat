@@ -19,8 +19,8 @@ if not defined SDK_PATH (
 )
 
 if not defined SDK_PATH (
-    if exist "%PROJECT_ROOT%local.properties" (
-        for /f "tokens=1,* delims==" %%A in ('type "%PROJECT_ROOT%local.properties" ^| findstr /R /C:"^sdk\.dir="') do (
+    if exist "%PROJECT_ROOT%Frontend\local.properties" (
+        for /f "tokens=1,* delims==" %%A in ('type "%PROJECT_ROOT%Frontend\local.properties" ^| findstr /R /C:"^sdk\.dir="') do (
             set "SDK_PATH=%%B"
         )
         if defined SDK_PATH (

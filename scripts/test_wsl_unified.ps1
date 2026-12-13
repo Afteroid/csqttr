@@ -2,14 +2,14 @@
 [CmdletBinding()]
 param(
     [string[]]$Distros = @("Ubuntu-24.04", "Debian"),
-    [string]$ProjectRoot = "F:\csqtt\csqtt-2.5.0"
+    [string]$ProjectRoot = (Split-Path -Parent $PSScriptRoot)
 )
 
 $ErrorActionPreference = "Continue"
 
 Write-Host ""
 Write-Host "================================================================================" -ForegroundColor Cyan
-Write-Host "         CSQTT 2.5.0 -- UNIFIED WSL VERIFICATION RUNNER" -ForegroundColor Cyan
+Write-Host "         CSQTT -- UNIFIED WSL VERIFICATION RUNNER" -ForegroundColor Cyan
 Write-Host "================================================================================" -ForegroundColor Cyan
 Write-Host "Project Root: $ProjectRoot" -ForegroundColor DarkGray
 Write-Host "Distros:      $($Distros -join ', ')" -ForegroundColor DarkGray
@@ -30,8 +30,8 @@ foreach ($distro in $Distros) {
         continue
     }
 
-    $bashCmd = "bash /mnt/f/csqtt/csqtt-2.5.0/scripts/run_wsl_checks.sh"
-    $output = wsl.exe -d $distro -u root bash -c $bashCmd
+    $linuxRoot = (wsl.exe -d $distro --exec wslpath -a -u $ProjectRoot).Trim()
+    $output = wsl.exe -d $distro -u root --cd $linuxRoot --exec bash scripts/run_wsl_checks.sh
 
     $output | ForEach-Object {
         if ($_ -match "OK") {

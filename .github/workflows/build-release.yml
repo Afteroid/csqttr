@@ -97,6 +97,7 @@ jobs:
           echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
 
       - name: Resolve Gradle plugins
+        working-directory: Frontend
         run: |
           for attempt in 1 2 3; do
             if bash gradlew --no-daemon :app:help; then
@@ -121,22 +122,13 @@ jobs:
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
 
-      - name: Build Rust core with Gooby
-        run: |
-          IFS=',' read -r -a abis <<< "${REQUESTED_ABIS//[[:space:]]/}"
-          bash rust-client/build_android_wsl.sh "${abis[@]}"
-
       - name: Test and build pre-release APKs
         if: github.event_name != 'workflow_dispatch'
         env:
           TAG: ${{ steps.version.outputs.tag }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug \
-            -Pcsqtt.compactApk=true -Pcsqtt.debugApplicationIdSuffix=.preview \
-            -Pcsqtt.debugAppLabel="CSQTTR Preview" \
-            -Pcsqtt.debugVersionNameSuffix="${TAG#"$VERSION"}" \
-            -Pcsqtt.abis="${REQUESTED_ABIS//[[:space:]]/}"
+          python3 build.py android --test --abis "$REQUESTED_ABIS" --preview="${TAG#"$VERSION"}"
 
       - name: Test and build signed release APKs
         if: github.event_name == 'workflow_dispatch'
@@ -155,14 +147,13 @@ jobs:
           umask 077
           trap 'rm -f -- "$KEYSTORE_FILE"' EXIT
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
-          bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease \
-            -Pcsqtt.abis="${REQUESTED_ABIS//[[:space:]]/}"
+          python3 build.py android --test --variant release --abis "$REQUESTED_ABIS"
 
       - name: Upload APKs
         uses: actions/upload-artifact@v4
         with:
           name: csqttr-apks
-          path: app/build/outputs/apk/*/*.apk
+          path: Output/android/*/*.apk
           if-no-files-found: error
           retention-days: 14
 
