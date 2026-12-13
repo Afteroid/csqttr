@@ -2,9 +2,16 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 pluginManagement {
+    resolutionStrategy {
+        eachPlugin {
+            if (requested.id.id == "org.jetbrains.kotlin.plugin.compose" && requested.version != null) {
+                useModule("org.jetbrains.kotlin:compose-compiler-gradle-plugin:${requested.version}")
+            }
+        }
+    }
     repositories {
-        google()
         mavenCentral()
+        google()
         gradlePluginPortal()
     }
 }
