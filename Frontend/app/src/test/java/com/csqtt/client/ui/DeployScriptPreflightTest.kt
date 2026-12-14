@@ -71,7 +71,7 @@ class DeployScriptPreflightTest {
         val deploy = script()
         assertTrue(deploy.contains("readonly UPLOAD_BINARY=\"/tmp/.csqtt-upload-server\""))
         assertTrue(deploy.contains("install -m 0755 \"\$UPLOAD_BINARY\" \"\$CSQTT_BIN\""))
-        assertTrue(deploy.contains("install -m 0600 \"\$UPLOAD_ENV_FILE\" \"\$CSQTT_ENV_FILE\""))
+        assertTrue(deploy.contains("normalize_env_file \"\$UPLOAD_ENV_FILE\" \"\$CSQTT_ENV_FILE\""))
         assertTrue(deploy.contains("rm -f \"\$CSQTT_BIN\""))
         assertTrue(deploy.contains("rm -rf \"\$CSQTT_LIB_DIR\""))
         // «Вместо 2.1.9» keeps the stock layout
@@ -91,8 +91,11 @@ class DeployScriptPreflightTest {
         assertTrue(deploy.contains("rm -rf -- \"\$path\" || die \"Не удалось очистить путь CSQTT: \$path\""))
         assertTrue(deploy.contains("ensure_csqtt_directory \"\$CSQTT_CONFIG_DIR\" 700"))
         assertTrue(deploy.contains("ensure_csqtt_directory \"\$CSQTT_LIB_DIR\" 755"))
+        val normalize = deploy.substringAfter("normalize_env_file() {").substringBefore("\n}\n")
+        assertTrue(normalize.contains("umask 077"))
+        assertTrue(normalize.contains("chmod 0600 \"\$dst\""))
         assertTrue(deploy.contains("setup_csqtt_environment() {\n    ensure_csqtt_directory \"\$CSQTT_CONFIG_DIR\" 700"))
-        assertTrue(deploy.contains("install -m 0600 \"\$UPLOAD_ENV_FILE\" \"\$CSQTT_ENV_FILE\""))
+        assertTrue(deploy.contains("normalize_env_file \"\$UPLOAD_ENV_FILE\" \"\$CSQTT_ENV_FILE\""))
     }
 
     @Test
@@ -102,7 +105,7 @@ class DeployScriptPreflightTest {
         assertTrue(deploy.contains("readonly CSQTT_DATABASE_WAL_FILE=\"csqtt.db-wal\""))
         assertTrue(deploy.contains("readonly CSQTT_DATABASE_SHM_FILE=\"csqtt.db-shm\""))
         assertTrue(deploy.contains("clear_runtime_config_preserving_database"))
-        assertTrue(deploy.contains("\"\$CSQTT_DATABASE_FILE\"|\"\$CSQTT_DATABASE_WAL_FILE\"|\"\$CSQTT_DATABASE_SHM_FILE\"|\"\$CSQTT_LEGACY_MIGRATION_JSON\"|\"\$CSQTT_LEGACY_MIGRATION_IMPORTED_JSON\"|web_cert.pem|web_key.pem|letsencrypt-ip.env|runtime-archive) continue"))
+        assertTrue(deploy.contains("\"\$CSQTT_DATABASE_FILE\"|\"\$CSQTT_DATABASE_WAL_FILE\"|\"\$CSQTT_DATABASE_SHM_FILE\"|\"\$CSQTT_LEGACY_MIGRATION_JSON\"|\"\$CSQTT_LEGACY_MIGRATION_IMPORTED_JSON\"|csqtt.env|web_cert.pem|web_key.pem|letsencrypt-ip.env|runtime-archive) continue"))
         assertFalse(deploy.contains("find \"\$CSQTT_CONFIG_DIR\" -mindepth 1 -maxdepth 1"))
     }
 
@@ -124,7 +127,7 @@ class DeployScriptPreflightTest {
     }
 
     @Test
-    fun `docker image build retries DNS with Yandex resolvers`() {
+    fun `docker image build retries DNS with independent resolvers`() {
         val deploy = script()
         assertTrue(deploy.contains("DOCKER_BUILD_TIMEOUT_SECONDS"))
         assertTrue(deploy.contains("docker build --network host"))
@@ -132,7 +135,7 @@ class DeployScriptPreflightTest {
         assertTrue(deploy.contains("FROM alpine:3.21"))
         assertTrue(deploy.contains("apk add --no-cache --no-progress ca-certificates iproute2 iptables"))
         assertTrue(deploy.contains("CSQTT_BUILD_DNS_PRIMARY=77.88.8.8"))
-        assertTrue(deploy.contains("CSQTT_BUILD_DNS_SECONDARY=77.88.8.1"))
+        assertTrue(deploy.contains("CSQTT_BUILD_DNS_SECONDARY=1.1.1.1"))
         assertTrue(deploy.contains("Temporary failure resolving|Could not resolve|Name or service not known"))
     }
 
@@ -176,7 +179,7 @@ class DeployScriptPreflightTest {
         assertTrue(deploy.contains("csqtt_process_is_owned()"))
         assertTrue(deploy.contains("""UDP/\${'$'}PEER_PORT runtime PID \${'$'}pid; terminating"""))
         assertTrue(deploy.contains("readonly START_STABILITY_SECONDS=\"\${CSQTT_START_STABILITY_SECONDS:-4}\""))
-        assertTrue(deploy.contains("StartLimitIntervalSec=60"))
+        assertTrue(deploy.contains("StartLimitIntervalSec=120"))
         assertTrue(deploy.contains("RestartSec=3"))
         assertTrue(deploy.contains("COPY tun-recover.sh @IMG_LIB@/tun-recover.sh"))
         assertTrue(deploy.contains("@IMG_LIB@/tun-recover.sh; exec @IMG_BIN@"))
@@ -249,9 +252,11 @@ class DeployScriptPreflightTest {
     }
 
     @Test
-    fun `systemd service leaves resource limits to the VPS defaults`() {
+    fun `descriptor limit applies only to the CSQTT service`() {
         val deploy = script()
-        assertFalse(deploy.contains("LimitNOFILE="))
+        val service = deploy.substringAfter("<< CSQTTSVC\n").substringBefore("\nCSQTTSVC")
+        assertTrue(service.contains("LimitNOFILE=65535"))
+        assertFalse(deploy.replace(service, "").contains("LimitNOFILE="))
         assertFalse(deploy.contains("LimitMEMLOCK="))
         assertFalse(deploy.contains("LimitNPROC="))
         assertFalse(deploy.contains("TasksMax="))
@@ -273,7 +278,7 @@ class DeployScriptPreflightTest {
         assertTrue(deploy.contains("Environment=CSQTT_UNIT_NAME=\${CSQTT_UNIT}"))
         assertTrue(deploy.contains("issuer=\"\${issuer#issuer=}\""))
         assertTrue(deploy.contains("subject=\"\${subject#subject=}\""))
-        assertTrue(deploy.contains("! python3 -c 'import ensurepip'"))
+        assertTrue(deploy.contains("! python3 -m ensurepip --version"))
         assertTrue(deploy.contains("apt) python_packages=(python3 python3-venv)"))
         assertTrue(deploy.contains("pkg_install_with_refresh()"))
         assertTrue(deploy.contains("pkg_install_with_refresh \"\${python_packages[@]}\""))
@@ -386,7 +391,7 @@ class DeployScriptPreflightTest {
         assertTrue(value("bin").contains("csqtt")) // swg-panel's adoption scan finds a csqtt server by its path
         // the side server is a separate instance on the server's command line, in both run modes
         assertTrue(deploy.contains("CSQTT_INSTANCE_ARGS=(--instance \"\$CSQTT_NAME\" --iface \"\$CSQTT_IFACE\" --tun-addr \"\${CSQTT_GATEWAY}/24\")"))
-        assertTrue(deploy.contains("--config-dir \"\$CSQTT_IMAGE_CONFIG_DIR\" \"\${CSQTT_INSTANCE_ARGS[@]}\""))
+        assertTrue(deploy.contains("--config-dir \"\$CSQTT_IMAGE_CONFIG_DIR\" \"\${CSQTT_INSTANCE_ARGS[@]+\"\${CSQTT_INSTANCE_ARGS[@]}\"}\""))
         assertTrue(deploy.contains("ExecStart=\${CSQTT_BIN} --listen"))
     }
 }
