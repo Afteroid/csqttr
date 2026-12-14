@@ -100,6 +100,8 @@ fun V2ConnectionScreen(
     profilePickerRequest: Int = 0,
     onVersionClick: (() -> Unit)? = null,
     onOpenResourceMonitor: () -> Unit = {},
+    previewProfileAction: String? = null,
+    onPreviewProfileActionOpened: () -> Unit = {},
 ) {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
@@ -197,6 +199,15 @@ fun V2ConnectionScreen(
         if (profilePickerRequest > 0) {
             showProfileDialog = true
         }
+    }
+
+    LaunchedEffect(previewProfileAction) {
+        when (previewProfileAction) {
+            "qr" -> launchQrScanner()
+            "subscription" -> showSubscriptionDialog = true
+            else -> return@LaunchedEffect
+        }
+        onPreviewProfileActionOpened()
     }
 
     LaunchedEffect(occupiedProfiles, activeProfile, deployServers) {

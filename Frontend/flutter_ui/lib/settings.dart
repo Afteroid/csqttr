@@ -1,0 +1,481 @@
+import 'package:flutter/material.dart';
+
+import 'components.dart';
+import 'glass.dart';
+import 'palette.dart';
+
+typedef ChangeSetting =
+    Future<void> Function(String key, Object value, {bool ack});
+
+class SettingsScreen extends StatelessWidget {
+  const SettingsScreen({
+    super.key,
+    required this.data,
+    required this.onChange,
+    required this.onNative,
+    required this.onRepository,
+    required this.tunnelBusy,
+  });
+
+  final Map<Object?, Object?> data;
+  final ChangeSetting onChange;
+  final ValueChanged<String> onNative;
+  final VoidCallback onRepository;
+  final bool tunnelBusy;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = CsqttColors.of(context);
+    final owner = data['owner'] == true;
+    final workspace = data['auth'] == 'workspace';
+    final version = data['version'] as String? ?? '';
+
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480),
+        child: ListView(
+          padding: const EdgeInsets.only(bottom: 28),
+          children: [
+            CsqttPanel(
+              padding: const EdgeInsets.all(18),
+              child: Row(
+                spacing: 14,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 8,
+                      children: [
+                        const Text('CSQTTR', style: v2Heading),
+                        FrostButton(
+                          height: 34,
+                          radius: 25,
+                          blur: false,
+                          onTap: onRepository,
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: 6,
+                            children: [
+                              CsqttIcon('github', size: 16),
+                              Text(
+                                'GitHub',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  RepaintBoundary(
+                    child: SizedBox.square(
+                      dimension: 88,
+                      child: CustomPaint(
+                        painter: CsqttGeometry(
+                          data['badge'] as List<double>?,
+                          colors.contrast,
+                        ),
+                        child: Center(
+                          child: Text(
+                            'V $version',
+                            maxLines: 1,
+                            style: TextStyle(
+                              color: colors.onContrast,
+                              fontFamily: 'Travels',
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13,
+                              letterSpacing: .5,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            _section(context, 'Подключение'),
+            Row(
+              spacing: 8,
+              children: [
+                for (final (label, selected) in [
+                  ('Владелец', owner),
+                  ('Участник', !owner),
+                ])
+                  Expanded(
+                    child: FrostButton(
+                      color: selected ? colors.contrast : colors.bottomSurface,
+                      semanticsLabel: label,
+                      selected: selected,
+                      onTap: selected ? null : () => onChange('owner', !owner),
+                      child: Text(
+                        label,
+                        style: TextStyle(
+                          color: selected
+                              ? colors.onContrast
+                              : colors.textPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (!owner) _toggle('Логи участника', 'showLogs'),
+            if (data['auth'] != 'auto_js')
+              _toggle(
+                'Экстра потоки',
+                'extraWorkers',
+                enabled: !tunnelBusy,
+                info: () => _info(
+                  context,
+                  'Экстра потоки',
+                  'Дополнительные потоки для текущего профиля.',
+                ),
+              ),
+            if (!workspace &&
+                (data['vkAuthorized'] == true || data['auth'] == 'auto_js'))
+              _action(
+                'VK авторизация',
+                data['vkAuthorized'] == true ? 'Аккаунты' : 'Войти',
+                'vk',
+              ),
+            _option(
+              context,
+              'Режим работы',
+              'auth',
+              {
+                'vkcalls': 'Авто',
+                if (data['linkHasHashes'] != true) 'auto_js': 'Авто ВК',
+                'workspace': 'VK Workspace',
+              },
+              enabled: !tunnelBusy,
+              fallback: 'Выбрать',
+              info: () => _info(
+                context,
+                'Режим работы',
+                'Режим получения данных подключения VK для текущего профиля.',
+              ),
+            ),
+            _option(context, 'Маскировка', 'srtp', const {
+              'wrap-srtp': 'WRAP-SRTP',
+              'dtls-srtp': 'DTLS-SRTP',
+              'auto': 'Авто',
+            }, fallback: 'Авто'),
+            _option(
+              context,
+              'Транспорт',
+              'transport',
+              const {'udp': 'UDP', 'tcp_tls': 'TCP'},
+              enabled: !tunnelBusy,
+              info: () => _info(
+                context,
+                'Транспорт',
+                'Транспорт соединения с TURN. Gooby доступен в режиме TCP.',
+              ),
+            ),
+            if (data['transport'] == 'tcp_tls') ...[
+              _toggle('Gooby', 'gooby', enabled: !tunnelBusy),
+              if (data['gooby'] == true)
+                _option(
+                  context,
+                  'Стратегия Gooby',
+                  'strategy',
+                  const {
+                    'current': 'Текущая',
+                    'gentle': 'Мягкая',
+                    'extended': 'Расширенная',
+                  },
+                  enabled: !tunnelBusy,
+                  fallback: 'Текущая',
+                ),
+            ],
+            if (data['participant'] != true)
+              _action('TURN подсети', 'Настроить', 'settings'),
+            _option(context, 'Отпечаток', 'fingerprint', const {
+              'chrome': 'Chrome',
+              'safari': 'Safari',
+              'firefox': 'Firefox',
+              'edge': 'Edge',
+              'opera': 'Opera',
+            }, fallback: 'Firefox'),
+            _toggle(
+              'Автопауза при Wi-Fi',
+              'pauseWifi',
+              info: () => _info(
+                context,
+                'Автопауза при Wi-Fi',
+                'При подключении к выбранной сети туннель приостанавливается.',
+              ),
+            ),
+            _section(context, 'Приложение', top: 4),
+            _toggle('Логи', 'logging'),
+            _option(context, 'Тема оформления', 'theme', const {
+              'system': 'Системная',
+              'dark': 'Тёмная',
+              'light': 'Светлая',
+            }, fallback: 'Светлая'),
+            _action('Импорт и экспорт', 'Открыть', 'settings'),
+            _action('О проекте', null, 'about'),
+            Padding(
+              padding: const EdgeInsets.only(top: 32),
+              child: Center(
+                child: Text(
+                  'design by luminescq',
+                  style: TextStyle(color: colors.textSecondary, fontSize: 11),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _section(BuildContext context, String title, {double top = 14}) =>
+      Padding(
+        padding: EdgeInsets.only(left: 4, top: top, bottom: 8),
+        child: Text(
+          title,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 1,
+            color: CsqttColors.of(context).textSecondary,
+          ),
+        ),
+      );
+
+  Widget _toggle(
+    String title,
+    String key, {
+    bool enabled = true,
+    VoidCallback? info,
+  }) => _Row(
+    title: title,
+    enabled: enabled,
+    info: info,
+    trailing: CsqttSwitch(
+      label: title,
+      value: data[key] == true,
+      onChanged: enabled ? (value) => onChange(key, value) : null,
+    ),
+  );
+
+  Widget _action(String title, String? action, String destination) => _Row(
+    title: title,
+    onTap: () => onNative(destination),
+    trailing: Builder(
+      builder: (context) => Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 24,
+        children: [
+          if (action != null)
+            Text(
+              action,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: CsqttColors.of(context).textSecondary,
+              ),
+            ),
+          Icon(
+            Icons.chevron_right,
+            size: 16,
+            color: CsqttColors.of(context).textSecondary,
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _option(
+    BuildContext context,
+    String title,
+    String key,
+    Map<String, String> labels, {
+    bool enabled = true,
+    String? fallback,
+    VoidCallback? info,
+  }) => _Row(
+    title: title,
+    enabled: enabled,
+    info: info,
+    trailing: Builder(
+      builder: (anchor) => FrostButton(
+        height: 34,
+        blur: false,
+        semanticsLabel:
+            '$title: ${labels[data[key]] ?? fallback ?? labels.values.first}',
+        onTap: !enabled
+            ? null
+            : () async {
+                final selected = await frostMenu<String>(
+                  anchor,
+                  width: 185,
+                  child: Builder(
+                    builder: (menu) => Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final option in labels.entries)
+                          ListTile(
+                            dense: true,
+                            title: Text(option.value, style: v2Label),
+                            onTap: () => Navigator.pop(menu, option.key),
+                          ),
+                      ],
+                    ),
+                  ),
+                );
+                if (selected == null || !context.mounted) return;
+                final askTcp =
+                    key == 'transport' &&
+                    selected == 'tcp_tls' &&
+                    data['tcpAcknowledged'] != true;
+                final askJs =
+                    key == 'auth' &&
+                    selected == 'auto_js' &&
+                    data['autoJsAcknowledged'] != true;
+                if (askTcp || askJs) {
+                  final proceed = await glassDialog<bool>(
+                    context,
+                    (dialog) => Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 12,
+                      children: [
+                        Text(
+                          askTcp ? 'Транспорт TCP' : 'Авто ВК',
+                          style: v2Heading,
+                        ),
+                        Text(
+                          askTcp
+                              ? 'TCP может работать медленнее UDP. Продолжить?'
+                              : 'Режим использует подключённый аккаунт VK. Продолжить?',
+                        ),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(dialog, false),
+                              child: const Text('Отмена'),
+                            ),
+                            TextButton(
+                              onPressed: () => Navigator.pop(dialog, true),
+                              child: const Text('Продолжить'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  );
+                  if (proceed != true) return;
+                }
+                await onChange(key, selected, ack: askTcp || askJs);
+              },
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 6,
+          children: [
+            Text(
+              labels[data[key]] ?? fallback ?? labels.values.first,
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+            ),
+            const Icon(Icons.keyboard_arrow_down, size: 16),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  void _info(BuildContext context, String title, String body) =>
+      glassDialog<void>(
+        context,
+        (dialog) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 12,
+          children: [
+            Text(title, style: v2Heading),
+            Text(body),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: () => Navigator.pop(dialog),
+                child: const Text('Закрыть'),
+              ),
+            ),
+          ],
+        ),
+      );
+}
+
+class _Row extends StatelessWidget {
+  const _Row({
+    required this.title,
+    required this.trailing,
+    this.onTap,
+    this.info,
+    this.enabled = true,
+  });
+
+  final String title;
+  final Widget trailing;
+  final VoidCallback? onTap;
+  final VoidCallback? info;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = CsqttColors.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: CsqttPanel(
+        radius: 14,
+        onTap: onTap,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 52),
+          child: Row(
+            spacing: 10,
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  style: v2Label.copyWith(
+                    color: enabled ? colors.textPrimary : colors.textMuted,
+                  ),
+                ),
+              ),
+              if (info != null)
+                Tooltip(
+                  message: 'Подробнее: $title',
+                  child: GestureDetector(
+                    onTap: info,
+                    behavior: HitTestBehavior.opaque,
+                    child: SizedBox.square(
+                      dimension: 30,
+                      child: Center(
+                        child: Icon(
+                          Icons.help_outline,
+                          size: 16,
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              trailing,
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

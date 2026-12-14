@@ -1,0 +1,357 @@
+package com.csqtt.client
+
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.net.VpnService
+import android.os.Build
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.runtime.snapshotFlow
+import com.csqtt.client.ui.legacy.utils.parseCsqttLink
+import com.csqtt.client.ui.v2.screens.connection.endpoint
+import com.csqtt.client.ui.v2.screens.connection.knownProfileEndpoints
+import com.csqtt.client.ui.v2.screens.connection.saveImportedLink
+import com.csqtt.client.ui.v2.screens.routing.parseDomainsFromText
+import com.csqtt.client.ui.v2.screens.routing.parseIpsFromText
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class FlutterPreviewActivity : FlutterActivity() {
+    private val work = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val store by lazy { SettingsStore(applicationContext) }
+    private var pendingStart: Intent? = null
+
+    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+    private val shapes by lazy {
+        mapOf(
+            "flower" to MaterialShapes.SoftBurst,
+            "badge" to MaterialShapes.Cookie9Sided,
+        ).mapValues { (_, shape) ->
+            shape.cubics.flatMap { curve ->
+                listOf(curve.anchor0X, curve.anchor0Y, curve.control0X, curve.control0Y,
+                    curve.control1X, curve.control1Y, curve.anchor1X, curve.anchor1Y)
+            }.map(Float::toDouble).toDoubleArray()
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        MainActivity.activeActivities++
+        TunnelManager.initObservers(this)
+        WifiDiscovery.acquire(this, this)
+        WifiDiscovery.setForeground(true)
+        ManlCaptchaWebViewManager.checkAndShowPendingCaptcha(this)
+    }
+
+    override fun onStop() {
+        MainActivity.activeActivities = (MainActivity.activeActivities - 1).coerceAtLeast(0)
+        WifiDiscovery.release(this)
+        WifiDiscovery.setForeground(MainActivity.isForeground)
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        work.cancel()
+        super.onDestroy()
+    }
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        val messenger = flutterEngine.dartExecutor.binaryMessenger
+        MethodChannel(messenger, "csqtt/android").setMethodCallHandler { call, result ->
+            work.launch {
+                try {
+                    result.success(handle(call))
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: IllegalArgumentException) {
+                    result.error("invalid", error.message, null)
+                } catch (_: Exception) {
+                    result.error("android", "Не удалось выполнить действие Android", null)
+                }
+            }
+        }
+        stream(EventChannel(messenger, "csqtt/state"), combine(
+            TunnelManager.running,
+            TunnelManager.starting,
+            TunnelManager.stopping,
+            TunnelManager.autoPausedForWifi,
+            TunnelManager.uptimeSeconds,
+        ) { running, starting, stopping, paused, uptime ->
+            mapOf("running" to running, "starting" to starting, "stopping" to stopping,
+                "paused" to paused, "uptime" to uptime)
+        })
+        stream(EventChannel(messenger, "csqtt/logs"), combine(
+            TunnelManager.stats, snapshotFlow { TunnelManager.logs.toList() },
+        ) { stats, logs ->
+            mapOf("stats" to stats, "entries" to logs.map { log ->
+                mapOf("id" to log.id, "message" to log.message, "count" to log.count,
+                    "error" to log.isError, "level" to (log.level?.name ?: "LOG"))
+            })
+        })
+    }
+
+    private fun stream(channel: EventChannel, flow: Flow<Any?>) {
+        channel.setStreamHandler(object : EventChannel.StreamHandler {
+            private var producer: Job? = null
+
+            override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
+                producer?.cancel()
+                producer = work.launch { flow.collect(events::success) }
+            }
+
+            override fun onCancel(arguments: Any?) {
+                producer?.cancel()
+                producer = null
+            }
+        })
+    }
+
+    private suspend fun handle(call: MethodCall): Any? = when (call.method) {
+        "settings" -> settings()
+        "setting" -> updateSetting(call)
+        "toggle" -> toggle()
+        "clearLogs" -> TunnelManager.clearLogs()
+        "copyLogs" -> TunnelManager.logs.toLogExport(TunnelManager.stats.value)
+        "profile" -> mapOf("name" to store.profileNames.first()[store.activeProfile.first()].orEmpty(),
+            "host" to store.peer.first(), "port" to store.serverPeerPort.first(),
+            "workers" to store.workersPerHash.first(), "password" to store.connectionPasswordState.first().value)
+        "selectProfile" -> {
+            require(!busy()) { "Остановите туннель перед сменой профиля" }
+            val slot = requireNotNull(call.argument<Int>("slot"))
+            require(slot in store.occupiedProfiles.first()) { "Профиль удалён" }
+            store.saveActiveProfile(slot)
+        }
+        "saveProfile" -> saveProfile(call)
+        "importProfile" -> {
+            require(!busy()) { "Остановите туннель перед импортом профиля" }
+            val link = call.text("link").trim()
+            val parsed = requireNotNull(parseCsqttLink(link)) { "Неверная ссылка CSQTT" }
+            val existing = store.knownProfileEndpoints()[parsed.endpoint()]
+            val slot = existing ?: requireNotNull(store.findFirstFreeProfile()) { "Нет свободных профилей" }
+            if (existing == null) store.saveImportedLink(slot, link)
+            store.saveActiveProfile(slot)
+        }
+        "repository" -> startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(CsqttConstants.Links.REPOSITORY)))
+        "routing" -> routing()
+        "apps" -> installedApps()
+        "server" -> {
+            val server = SettingsStore(applicationContext, deployScope = true).deploySettingsSnapshot.first()
+            mapOf("name" to server.serverName.ifBlank { server.ip }, "host" to server.ip)
+        }
+        "ruleCount" -> when (call.text("kind")) {
+            "ip" -> parseIpsFromText(call.text("text")).size
+            "domain" -> parseDomainsFromText(call.text("text")).size
+            else -> 0
+        }
+        "saveRouting" -> saveRouting(call)
+        "native" -> startActivity(Intent(this, MainActivity::class.java).apply {
+            putExtra("csqtt.native_ui", true)
+            putExtra("csqtt.native_destination", call.text("destination"))
+        })
+        else -> throw IllegalArgumentException("Неизвестная команда")
+    }.let { if (it == Unit) null else it }
+
+    private suspend fun settings(): Map<String, Any?> {
+        val names = store.profileNames.first()
+        val participant = store.csqttLinkMode.first()
+        val linkHasHashes = participant && !parseCsqttLink(store.csqttLink.first())?.hashes.isNullOrEmpty()
+        val auth = store.vkAuthMode.first()
+        return mapOf(
+            "version" to BuildConfig.VERSION_NAME.substringBefore("-"),
+            "active" to store.activeProfile.first(),
+            "profiles" to store.occupiedProfiles.first().sorted().map {
+                mapOf("slot" to it, "name" to (names[it] ?: "Профиль ${it + 1}"))
+            },
+            "owner" to store.uiOwnerMode.first(),
+            "participant" to participant,
+            "linkHasHashes" to linkHasHashes,
+            "extraWorkers" to store.extraWorkers.first(),
+            "srtp" to store.srtpMode.first(),
+            "fingerprint" to store.selectedFingerprint.first(),
+            "vkAuthorized" to !store.vkAccessToken.first().isNullOrBlank(),
+            "tcpAcknowledged" to store.tcpTransportRiskAcknowledged.first(),
+            "autoJsAcknowledged" to store.autoJsRiskAcknowledged.first(),
+            "showLogs" to store.participantShowLogs.first(),
+            "logging" to store.loggingEnabled.first(),
+            "theme" to store.themeMode.first(),
+            "auth" to if (linkHasHashes && auth == CsqttConstants.VkAuth.MODE_AUTO_JS) {
+                CsqttConstants.VkAuth.MODE_CALLS
+            } else auth,
+            "transport" to store.turnTransport.first(),
+            "gooby" to store.goobyEnabled.first(),
+            "strategy" to store.goobyStrategy.first(),
+            "pauseWifi" to store.autoPauseOnWifi.first(),
+        ) + shapes
+    }
+
+    private suspend fun updateSetting(call: MethodCall) {
+        val key = call.text("key")
+        fun enabled() = call.argument<Boolean>("value") == true
+        fun mode() = call.text("value")
+        when (key) {
+            "owner" -> store.saveUiOwnerMode(enabled())
+            "showLogs" -> store.saveParticipantShowLogs(enabled())
+            "logging" -> {
+                store.saveLoggingEnabled(enabled())
+                TunnelManager.isLoggingEnabled = enabled()
+            }
+            "theme" -> store.saveThemeMode(mode())
+            "auth" -> {
+                require(!busy()) { "Остановите туннель перед сменой режима" }
+                require(mode() in setOf(CsqttConstants.VkAuth.MODE_CALLS,
+                    CsqttConstants.VkAuth.MODE_AUTO_JS, CsqttConstants.VkAuth.MODE_WORKSPACE))
+                if (mode() == CsqttConstants.VkAuth.MODE_AUTO_JS) {
+                    require(!store.csqttLinkMode.first() ||
+                        parseCsqttLink(store.csqttLink.first())?.hashes.isNullOrEmpty()
+                    ) { "Для этого профиля используются хеши из ссылки" }
+                    if (call.argument<Boolean>("ack") == true) store.saveAutoJsRiskAcknowledged(true)
+                }
+                store.saveVkAuthMode(mode())
+            }
+            "transport" -> {
+                require(!busy()) { "Остановите туннель перед сменой транспорта" }
+                if (mode() == CsqttConstants.Tunnel.TURN_TRANSPORT_TCP_TLS && call.argument<Boolean>("ack") == true) {
+                    store.saveTcpTransportRiskAcknowledged(true)
+                }
+                store.saveTurnTransport(mode())
+            }
+            "extraWorkers" -> store.saveExtraWorkers(enabled())
+            "srtp" -> store.saveSrtpMode(mode())
+            "fingerprint" -> store.saveFingerprint(mode())
+            "gooby" -> store.saveGoobyEnabled(enabled())
+            "strategy" -> store.saveGoobyStrategy(mode())
+            "pauseWifi" -> store.saveAutoPauseOnWifi(enabled())
+            else -> throw IllegalArgumentException("Неизвестная настройка")
+        }
+    }
+
+    private suspend fun saveProfile(call: MethodCall) {
+        require(!busy()) { "Остановите туннель перед изменением профиля" }
+        val slot = if (call.argument<Boolean>("add") == true) {
+            requireNotNull(store.findFirstFreeProfile()) { "Нет свободных профилей" }
+        } else store.activeProfile.first()
+        val host = call.text("host").trim()
+        require(host.isNotEmpty() && ':' !in host && host.none(Char::isWhitespace)) { "Укажите адрес сервера" }
+        val port = call.text("port").toIntOrNull()
+        require(port != null && port in 1..65535) { "Укажите порт от 1 до 65535" }
+        val password = call.text("password")
+        val workers = call.text("workers").toIntOrNull() ?: 10
+        store.saveProfileConnectionSettings(slot, host, port, password, workers)
+        store.saveProfileName(slot, call.text("name").trim().ifBlank { "Профиль ${slot + 1}" })
+        store.saveActiveProfile(slot)
+    }
+
+    private suspend fun routing(): Map<String, Any?> = mapOf(
+        "server" to TunnelManager.serverRoutingActive.value,
+        "appWhite" to store.isWhitelist.first(),
+        "appBlackList" to store.excludedApps.first(),
+        "appWhiteList" to store.whitelistApps.first(),
+        "ipWhite" to store.ipIsWhitelist.first(),
+        "ipBlackList" to store.directIpsBlack.first(),
+        "ipWhiteList" to store.directIpsWhite.first(),
+        "domainWhite" to store.domainIsWhitelist.first(),
+        "domainBlackList" to store.directDomainsBlack.first(),
+        "domainWhiteList" to store.directDomainsWhite.first(),
+        "templates" to store.templateDomainsEnabled.first(),
+    )
+
+    private suspend fun installedApps() = withContext(Dispatchers.IO) {
+        val installed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            packageManager.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(0))
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.getInstalledApplications(0)
+        }
+        installed.filter { it.packageName != packageName }
+            .map { app ->
+                val system = app.flags and ApplicationInfo.FLAG_SYSTEM != 0
+                mapOf("package" to app.packageName, "label" to app.loadLabel(packageManager).toString(),
+                    "system" to system)
+            }
+            .sortedBy { it["label"].toString().lowercase() }
+    }
+
+    private suspend fun saveRouting(call: MethodCall) {
+        require(!TunnelManager.serverRoutingActive.value) { "Правила управляются сервером" }
+        val white = call.argument<Boolean>("white") == true
+        val blackList = call.text("blackList")
+        val whiteList = call.text("whiteList")
+        when (call.text("kind")) {
+            "app" -> {
+                store.saveAppRoutingLists(blackList, whiteList, white)
+                TunnelManager.reloadVpn()
+            }
+            "ip" -> {
+                store.saveDirectIpsBlack(parseIpsFromText(blackList).joinToString(","))
+                store.saveDirectIpsWhite(parseIpsFromText(whiteList).joinToString(","))
+                store.saveIpIsWhitelist(white)
+                store.saveIpRoutingEnabled(true)
+                TunnelManager.pushLocalRouting(this)
+            }
+            "domain" -> {
+                store.saveDirectDomainsBlack(parseDomainsFromText(blackList).joinToString(","))
+                store.saveDirectDomainsWhite(parseDomainsFromText(whiteList).joinToString(","))
+                store.saveDomainIsWhitelist(white)
+                store.saveTemplateDomainsEnabled(call.argument<Boolean>("templates") == true)
+                TunnelManager.pushLocalRouting(this)
+            }
+            else -> throw IllegalArgumentException("Неизвестный вид правил")
+        }
+    }
+
+    private fun busy() = TunnelManager.running.value || TunnelManager.starting.value ||
+        TunnelManager.stopping.value || TunnelManager.autoPausedForWifi.value
+
+    private suspend fun toggle() {
+        if (TunnelManager.stopping.value || pendingStart != null) return
+        if (busy()) {
+            startService(Intent(this, TunnelService::class.java).apply { action = QuickTunnelAction.STOP })
+            return
+        }
+        val start = requireNotNull(buildQuickStartIntent(this)) { "Настройте профиль подключения" }
+        start.putExtra("client_ids", store.activeClientIds.first())
+        start.putExtra("generation_id", System.currentTimeMillis() / 1000L)
+        start.putExtra("session_salt", newTunnelSessionId())
+        TunnelManager.isLoggingEnabled = store.loggingEnabled.first()
+        val consent = VpnService.prepare(this)
+        if (consent == null) {
+            startForegroundService(start)
+        } else {
+            pendingStart = start
+            @Suppress("DEPRECATION")
+            startActivityForResult(consent, 710)
+        }
+    }
+
+    @Deprecated("Flutter's embedding dispatches activity results here.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 710) return
+        val start = pendingStart
+        pendingStart = null
+        if (start != null && resultCode == Activity.RESULT_OK && VpnService.prepare(this) == null) {
+            runCatching { startForegroundService(start) }.onFailure {
+                TunnelManager.updateLog("foreground_request_error", "Android отклонил запуск VPN", 99, true)
+            }
+        }
+    }
+
+    private fun MethodCall.text(key: String) = argument<String>(key).orEmpty()
+}

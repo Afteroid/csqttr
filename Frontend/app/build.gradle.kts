@@ -42,6 +42,8 @@ val releaseSigningProblems = mutableListOf<String>().apply {
 }
 val releaseSigningReady = releaseSigningProblems.isEmpty()
 
+val flutterPreview = providers.gradleProperty("csqtt.flutterPreview").orNull == "true"
+
 val supportedAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64")
 val selectedAbis = providers.gradleProperty("csqtt.abis").orNull
     ?.split(',')?.map(String::trim)?.filter(String::isNotEmpty)?.distinct()
@@ -69,6 +71,7 @@ android {
     compileSdk = 37
 
     defaultConfig {
+        buildConfigField("boolean", "FLUTTER_PREVIEW", flutterPreview.toString())
         applicationId = "csqttr.quic.amurcanov"
         minSdk = 26
         targetSdk = 37
@@ -173,6 +176,12 @@ android {
     }
 
     sourceSets {
+        if (flutterPreview) {
+            getByName("debug") {
+                manifest.srcFile("src/flutterPreview/AndroidManifest.xml")
+                kotlin.directories.add("src/flutterPreview/kotlin")
+            }
+        }
         getByName("main") {
             jniLibs.directories.add("src/main/jniLibs")
         }
@@ -196,6 +205,9 @@ tasks.configureEach {
 }
 
 dependencies {
+    if (flutterPreview) {
+        debugImplementation("com.csqtt.client.flutter_ui:flutter_debug:1.0")
+    }
     implementation("androidx.core:core-ktx:1.19.0")
     implementation(platform("androidx.compose:compose-bom:2026.08.00"))
     implementation("androidx.compose.ui:ui")

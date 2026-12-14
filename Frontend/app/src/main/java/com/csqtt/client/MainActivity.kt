@@ -95,6 +95,7 @@ class MainActivity : ComponentActivity() {
     private var showVkAccountsDialog by mutableStateOf(false)
     private var chooseVkAccount by mutableStateOf(false)
     private var pendingDeepLink by mutableStateOf<String?>(null)
+    private var previewDestination by mutableStateOf<String?>(null)
     private var batteryPromptInFlight = false
 
     private val batteryLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -141,6 +142,16 @@ class MainActivity : ComponentActivity() {
         val discardStaleUiState = UpdateLaunchGuard.consumeStaleSavedState(this)
         super.onCreate(if (discardStaleUiState) null else savedInstanceState)
 
+        if (BuildConfig.FLUTTER_PREVIEW && BuildConfig.DEBUG && intent?.action == Intent.ACTION_MAIN &&
+            !intent.getBooleanExtra("csqtt.native_ui", false)
+        ) {
+            startActivity(Intent().setClassName(this, "com.csqtt.client.FlutterPreviewActivity"))
+            finish()
+            return
+        }
+
+        previewDestination = previewDestination(intent)
+        if (previewDestination == "vk") showVkAccountsDialog = true
         importCsqttLink(intent)
         if (intent?.action == WifiDiscoveryNotification.OPEN) WifiDiscovery.openHome.value = true
 
@@ -172,6 +183,8 @@ class MainActivity : ComponentActivity() {
                     CsqttV2Root(
                         settingsStore = appSettingsStore,
                         onVkAuthRequested = { showVkAccountsDialog = true },
+                        previewDestination = previewDestination,
+                        onPreviewDestinationOpened = { previewDestination = null },
                     )
                 }
             }
@@ -229,9 +242,16 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        previewDestination = previewDestination(intent)
+        if (previewDestination == "vk") showVkAccountsDialog = true
         importCsqttLink(intent)
         if (intent.action == WifiDiscoveryNotification.OPEN) WifiDiscovery.openHome.value = true
     }
+
+    private fun previewDestination(intent: Intent?): String? =
+        if (BuildConfig.FLUTTER_PREVIEW && BuildConfig.DEBUG && intent?.getBooleanExtra("csqtt.native_ui", false) == true) {
+            intent.getStringExtra("csqtt.native_destination")
+        } else null
 
     private fun importCsqttLink(intent: Intent?) {
         if (intent?.action != Intent.ACTION_VIEW) return

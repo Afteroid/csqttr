@@ -1,0 +1,27 @@
+name: csqtt_flutter
+description: CSQTTR Android interface
+publish_to: none
+environment:
+  sdk: ^3.10.0
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_svg: ^2.2.0
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/icons/
+  fonts:
+    - family: Nunito
+      fonts:
+        - asset: assets/nunito_variable.ttf
+    - family: Travels
+      fonts:
+        - asset: assets/tt_travels_next_trial_variable.ttf
+  module:
+    androidX: true
+    androidPackage: com.csqtt.client.flutter_ui
+    iosBundleIdentifier: com.csqtt.client.flutterUi

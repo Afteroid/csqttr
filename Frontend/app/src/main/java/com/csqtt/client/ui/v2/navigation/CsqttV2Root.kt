@@ -75,6 +75,8 @@ fun CsqttV2Root(
     settingsStore: SettingsStore,
     onVkAuthRequested: () -> Unit = {},
     modifier: Modifier = Modifier,
+    previewDestination: String? = null,
+    onPreviewDestinationOpened: () -> Unit = {},
 ) {
     val themeMode by settingsStore.themeMode.collectAsStateWithLifecycle(initialValue = CsqttConstants.Theme.MODE_LIGHT)
     val isSystemDark = isSystemInDarkTheme()
@@ -118,6 +120,23 @@ fun CsqttV2Root(
         val currentVersion = remember { "v${BuildConfig.VERSION_NAME.removePrefix("v")}" }
         val selectedTab = remember(tabs, selectedTabName) {
             tabs.firstOrNull { it.name == selectedTabName } ?: tabs.first()
+        }
+
+        LaunchedEffect(previewDestination, ownerMode) {
+            when (previewDestination) {
+                "deploy" -> {
+                    if (!ownerMode) return@LaunchedEffect
+                    selectedTabName = V2Tab.Deploy.name
+                }
+                "routing" -> selectedTabName = V2Tab.Routing.name
+                "settings" -> overlay = OVERLAY_SETTINGS
+                "about" -> overlay = OVERLAY_ABOUT
+                "resources" -> showResourceSheet = true
+                "qr", "subscription" -> return@LaunchedEffect
+                "vk" -> Unit
+                else -> return@LaunchedEffect
+            }
+            onPreviewDestinationOpened()
         }
 
         LaunchedEffect(selectedTab) {
@@ -284,6 +303,8 @@ fun CsqttV2Root(
                                             onSettings = { overlay = OVERLAY_SETTINGS },
                                             onVersionClick = { showVersionSheet = true },
                                             onOpenResourceMonitor = { showResourceSheet = true },
+                                            previewProfileAction = previewDestination?.takeIf { it == "qr" || it == "subscription" },
+                                            onPreviewProfileActionOpened = onPreviewDestinationOpened,
                                             profilePickerRequest = profilePickerRequest,
                                             onInvalidConfiguration = {
                                                 selectedTabName = V2Tab.Connection.name

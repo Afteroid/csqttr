@@ -55,6 +55,24 @@ Gradle можно также задать в `Frontend/local.properties`. Для
 `KEYSTORE_PASSWORD`, `KEY_ALIAS` и `KEY_PASSWORD` и запустите
 `python3 build.py android --variant release`.
 
+## Flutter Preview
+
+Для отладочной сборки установите Flutter 3.50.3 и добавьте `flutter` в PATH.
+Помимо SDK для основного Android-приложения нужен пакет `platforms;android-36`
+для Flutter-модуля. Сами SDK разместите по путям без кириллицы: Gradle
+Flutter-модуля считывает путь к SDK из Java properties.
+Цветовые значения взяты из [палитр FOCSQ для mobile/](https://github.com/luminescq/focsq/blob/30bcdcbfd20d26e1436b029d0604c3901fb2eea2/mobile/app/src/main/java/com/csqtt/client/ui/v2/design/V2Colors.kt).
+
+```bash
+python3 build.py android --flutter-preview --abis arm64-v8a
+adb install -r Output/android/flutter-preview/app-arm64-v8a-debug.apk
+```
+
+Эта сборка устанавливается отдельным пакетом `csqttr.quic.amurcanov.flutterdev`.
+Flutter открывает экран подключения, логи, роутинг и часть настроек.
+Расширенные настройки, VK OAuth, QR и управление сервером пока открываются
+в Android-интерфейсе. `--frame-timing` выводит замеры рендера в `adb logcat`.
+
 ## Релизы в GitHub Actions
 
 Workflow **Build and release CSQTTR** собирает APK при пуше в ветку.

@@ -85,11 +85,6 @@ fun V2HashModeInfoDialog(mode: String? = null, onDismiss: () -> Unit) {
 fun V2WorkModeInfoDialog(mode: String? = null, onDismiss: () -> Unit) {
     val colors = V2Theme.colors
     val (title, text) = when (mode) {
-        CsqttConstants.VkAuth.MODE_CAPTCHA -> "Режим «Капча»" to """
-            • Старый метод получения credentials через эмуляцию браузерного клиента.
-            • При таком способе VK может потребовать прохождение капчи.
-            • Если решить её автоматически не получится, приложение запросит ручное подтверждение в WebView.
-        """.trimIndent()
         CsqttConstants.VkAuth.MODE_CALLS -> "Режим «Авто»" to """
             • Получение TURN-сессий напрямую через протокол и гостевую цепочку VK Calls.
             • Обычно позволяет работать без капчи.
@@ -105,8 +100,6 @@ fun V2WorkModeInfoDialog(mode: String? = null, onDismiss: () -> Unit) {
         CsqttConstants.VkAuth.MODE_WORKSPACE -> "VK Workspace" to
             "Гостевая сессия VK Workspace получает TURN-креды без хеша VK Calls и входа в аккаунт."
         else -> "Режимы работы" to """
-            • Капча — считается первым и самым старым методом получения credentials, не советуется к штатному использованию.
-
             • Авто — гостевой режим через VK Calls, почти всегда не требует капчи и работает отлично (до 100 потоков).
 
             • Авто ВК — режим получения credentials через get_conversation_params с авторизованным аккаунтом ВК.

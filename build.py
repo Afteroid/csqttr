@@ -97,6 +97,21 @@ def android(args):
     options = [
         f"-Pcsqtt.abis={','.join(args.abis)}",
     ]
+    if args.flutter_preview:
+        platforms = dict(zip(ABIS, ("android-arm64", "android-arm", "android-x64")))
+        flutter_options = [
+            "build", "aar", "--debug", "--no-profile", "--no-release",
+            "--target-platform=" + ",".join(platforms[abi] for abi in args.abis),
+        ]
+        if args.frame_timing:
+            flutter_options.append("--dart-define=CSQTT_FRAME_TIMING=true")
+        run("flutter", *flutter_options, cwd=FRONTEND / "flutter_ui")
+        options.extend([
+            "-Pcsqtt.flutterPreview=true",
+            "-Pcsqtt.debugApplicationIdSuffix=.flutterdev",
+            "-Pcsqtt.debugAppLabel=CSQTTR Flutter Preview",
+            "-Pcsqtt.debugVersionNameSuffix=-flutter",
+        ])
     if args.preview:
         options.extend([
             "-Pcsqtt.compactApk=true",
@@ -113,7 +128,7 @@ def android(args):
     names = {element["outputFile"] for element in metadata["elements"]}
     if not names or not all((apks / name).is_file() for name in names):
         raise ValueError("Gradle did not produce the expected APKs.")
-    destination = OUTPUT / "android" / args.variant
+    destination = OUTPUT / "android" / ("flutter-preview" if args.flutter_preview else args.variant)
     for name in sorted(names):
         copy_artifact(apks / name, destination)
     for stale in destination.glob("app-*.apk"):
@@ -171,7 +186,10 @@ def main():
         if name in {"all", "android"}:
             target.add_argument("--variant", choices=("debug", "release"), default="debug")
             target.add_argument("--test", action="store_true", help="run Android unit tests")
-            target.add_argument("--preview", metavar="SUFFIX", help="build a preview APK, e.g. --preview=-abcdef123456")
+            preview = target.add_mutually_exclusive_group()
+            preview.add_argument("--preview", metavar="SUFFIX", help="build a preview APK, e.g. --preview=-abcdef123456")
+            preview.add_argument("--flutter-preview", action="store_true", help="build the Flutter migration preview")
+            target.add_argument("--frame-timing", action="store_true", help="log frame timings in the Flutter preview")
         if name == "server-cores":
             checks = target.add_mutually_exclusive_group()
             checks.add_argument("--tests", action="store_true", help="run server checks before cross-compiling")
@@ -179,8 +197,10 @@ def main():
             target.set_defaults(tests=False)
             target.add_argument("--diagnostics", action="store_true", help="enable server diagnostics")
     args = parser.parse_args()
-    if getattr(args, "preview", None) and args.variant != "debug":
-        parser.error("--preview requires the debug variant")
+    if (getattr(args, "preview", None) or getattr(args, "flutter_preview", False)) and args.variant != "debug":
+        parser.error("Preview APKs require the debug variant")
+    if getattr(args, "frame_timing", False) and not args.flutter_preview:
+        parser.error("--frame-timing requires --flutter-preview")
 
     if os.name == "nt":
         through_wsl(sys.argv[1:])
