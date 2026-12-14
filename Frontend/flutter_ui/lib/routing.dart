@@ -513,6 +513,22 @@ class _RulesSurface extends StatelessWidget {
             colors.bottomSurface.withValues(alpha: .79),
             Color.alphaBlend(Colors.black54, colors.background),
           );
+    final animation = ModalRoute.of(context)?.animation;
+    final blurredHeader = Glass(
+      color: colors.bottomSurface,
+      radius: 0,
+      sigma: 6,
+      grouped: false,
+      child: const SizedBox.expand(),
+    );
+    final headerBackdrop = animation == null
+        ? blurredHeader
+        : AnimatedBuilder(
+            animation: animation,
+            child: blurredHeader,
+            builder: (context, child) =>
+                animation.isCompleted ? child! : ColoredBox(color: background),
+          );
     // The form already covers the body. Only sample the backdrop behind the handle and controls.
     return ClipRRect(
       borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
@@ -534,13 +550,7 @@ class _RulesSurface extends StatelessWidget {
                 left: 0,
                 right: 0,
                 height: header,
-                child: Glass(
-                  color: colors.bottomSurface,
-                  radius: 0,
-                  sigma: 6,
-                  grouped: false,
-                  child: const SizedBox.expand(),
-                ),
+                child: headerBackdrop,
               ),
               child,
             ],
