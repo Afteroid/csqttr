@@ -107,6 +107,7 @@ DEPLOY_PHASE="initial"
 PRESERVE_CONFIG=0
 DOCKER_CONTEXT_DIR=""
 CSQTT_DOCKER_CANDIDATE_IMAGE=""
+CSQTT_DOCKER_PREV_IMAGE_ID=""
 
 validate_port() {
     local name="$1" value="$2"
@@ -138,10 +139,17 @@ validate_distinct_network_ports() {
 C_GREEN=''; C_YELLOW=''; C_RED=''
 C_CYAN='';  C_BOLD='';      C_NC=''
 
-log_info()  { echo -e "${C_GREEN}[✓]${C_NC} $*" | tee -a "$LOG_FILE"; }
-log_warn()  { echo -e "${C_YELLOW}[!]${C_NC} $*" | tee -a "$LOG_FILE"; }
-log_error() { echo -e "${C_RED}[✗]${C_NC} $*" | tee -a "$LOG_FILE"; }
-log_step()  { echo -e "${C_CYAN}[►]${C_NC} ${C_BOLD}$*${C_NC}" | tee -a "$LOG_FILE"; }
+_log_write() {
+    if [ -w "$LOG_FILE" ] || [ -w "$(dirname "$LOG_FILE")" ]; then
+        tee -a "$LOG_FILE" 2>/dev/null || cat
+    else
+        cat
+    fi
+}
+log_info()  { echo -e "${C_GREEN}[✓]${C_NC} $*" | _log_write; }
+log_warn()  { echo -e "${C_YELLOW}[!]${C_NC} $*" | _log_write; }
+log_error() { echo -e "${C_RED}[✗]${C_NC} $*" | _log_write; }
+log_step()  { echo -e "${C_CYAN}[►]${C_NC} ${C_BOLD}$*${C_NC}" | _log_write; }
 
 default_exit_code() {
     case "$DEPLOY_PHASE" in
@@ -152,10 +160,20 @@ default_exit_code() {
     esac
 }
 
+disarm_failed_docker_container() {
+    if [ "$DEPLOY_MODE" = "docker" ] && [ "$DEPLOY_PHASE" = "activation" ] && command -v docker >/dev/null 2>&1; then
+        if docker inspect "$CSQTT_DOCKER_CONTAINER" >/dev/null 2>&1; then
+            docker update --restart=no "$CSQTT_DOCKER_CONTAINER" >/dev/null 2>&1 || true
+            timeout 10 docker stop -t 2 "$CSQTT_DOCKER_CONTAINER" >/dev/null 2>&1 || true
+        fi
+    fi
+}
+
 die() {
     local message="$1" code="${2:-$(default_exit_code)}"
     log_error "$message"
     printf 'CSQTT_DEPLOY_ERROR|%s|%s\n' "$DEPLOY_PHASE" "$message"
+    disarm_failed_docker_container
     cleanup_deploy_uploads
     exit "$code"
 }
@@ -195,12 +213,12 @@ docker_container_runs_csqtt() {
     if [ "$CSQTT_ROLE" = side ]; then
         # its own name, image, in-image binary or config mount — none of which the main patterns below can see
         case "$details" in
-            *"/${CSQTT_DOCKER_CONTAINER}|"*|*"|${CSQTT_NAME}:"*|*"${CSQTT_IMAGE_BIN}"*|*":${CSQTT_IMAGE_CONFIG_DIR}|"*) return 0 ;;
+            *"/${CSQTT_DOCKER_CONTAINER}|"*|*"|${CSQTT_NAME}|"*|*"|${CSQTT_NAME}:"*|*"${CSQTT_IMAGE_BIN}"*|*":${CSQTT_IMAGE_CONFIG_DIR}|"*) return 0 ;;
         esac
         return 1
     fi
     case "$details" in
-        *'|csqtt|'*|*'|csqtt:'*|*'|csqtt-docker-'*|*'/usr/local/bin/csqtt'*|*":${CSQTT_CONFIG_DIR}"*) return 0 ;;
+        *'/csqtt|'*|*'|csqtt|'*|*'|csqtt:'*|*'|csqtt-docker-'*|*'/usr/local/bin/csqtt'*|*":${CSQTT_CONFIG_DIR}|"*) return 0 ;;
     esac
     if docker top "$container" -eo pid,args 2>/dev/null | awk '
 NR > 1 && $0 ~ /(^|[[:space:]])\/usr\/local\/bin\/csqtt([[:space:]]|$)/ { found = 1 }
@@ -465,13 +483,17 @@ archive_csqtt_docker_state() {
     mkdir -p "$archive_dir" || die "Не удалось подготовить архив состояния Docker CSQTT"
     for source in "$CSQTT_IMAGE_CONFIG_DIR"/csqtt.db "$CSQTT_IMAGE_CONFIG_DIR"/csqtt.db-wal "$CSQTT_IMAGE_CONFIG_DIR"/csqtt.db-shm "$CSQTT_IMAGE_CONFIG_DIR"/passwords.json "$CSQTT_IMAGE_CONFIG_DIR"/passwords.json.imported; do
         base="${source##*/}"
-        if docker cp "${container}:${source}" "${archive_dir}/${base}" >/dev/null 2>&1; then
+        if timeout 10 docker cp "${container}:${source}" "${archive_dir}/${base}" >/dev/null 2>&1; then
             chmod 600 "${archive_dir}/${base}" 2>/dev/null || true
             copied=1
         fi
     done
     if [ "$copied" -eq 1 ]; then
         log_info "Состояние Docker CSQTT сохранено: $archive_dir"
+        local old_archive
+        while IFS= read -r old_archive; do
+            [ -n "$old_archive" ] && rm -rf -- "$old_archive"
+        done < <(ls -1dt "${CSQTT_RUNTIME_ARCHIVE_DIR}"/docker-* 2>/dev/null | tail -n +4 || true)
     else
         rmdir "$archive_dir" >/dev/null 2>&1 || true
     fi
@@ -506,6 +528,26 @@ remove_all_csqtt_docker_containers() {
         log_info "Остановка Docker runtime CSQTT: $name"
         stop_and_archive_csqtt_docker_container "$container"
     done < <(docker ps -aq --no-trunc 2>/dev/null || true)
+}
+
+remove_csqtt_docker_images() {
+    local keep_image="${1:-}" repo_tag img_id
+    command -v docker >/dev/null 2>&1 || return 0
+    while IFS='|' read -r repo_tag img_id; do
+        [ -n "$img_id" ] || continue
+        if [ -n "$keep_image" ] && [ "$repo_tag" = "$keep_image" ]; then
+            continue
+        fi
+        case "$repo_tag" in
+            "${CSQTT_NAME}:<none>"|"<none>:<none>")
+                [ -z "$keep_image" ] && timeout 10 docker image rm "$img_id" >/dev/null 2>&1 || true
+                ;;
+            *)
+                timeout 10 docker image rm "$repo_tag" >/dev/null 2>&1 || \
+                    { [ -z "$keep_image" ] && timeout 10 docker image rm "$img_id" >/dev/null 2>&1; } || true
+                ;;
+        esac
+    done < <(docker images --format '{{.Repository}}:{{.Tag}}|{{.ID}}' "$CSQTT_NAME" 2>/dev/null | sort -u || true)
 }
 
 systemd_unit_runs_csqtt() {
@@ -658,7 +700,7 @@ pkg_update() {
     case "$PKG_MGR" in
         apt)
             export DEBIAN_FRONTEND=noninteractive
-            apt-get update -y >>"$LOG_FILE" 2>&1 || log_warn "apt update завершился с ошибкой, пробую продолжить"
+            apt-get -o DPkg::Lock::Timeout=60 update -y >>"$LOG_FILE" 2>&1 || log_warn "apt update завершился с ошибкой, пробую продолжить"
             ;;
         dnf)    dnf makecache -y >>"$LOG_FILE" 2>&1 || true ;;
         yum)    yum makecache -y >>"$LOG_FILE" 2>&1 || true ;;
@@ -672,7 +714,7 @@ pkg_install() {
     case "$PKG_MGR" in
         apt)
             export DEBIAN_FRONTEND=noninteractive
-            apt-get install -y -qq --no-install-recommends "$@" >>"$LOG_FILE" 2>&1
+            apt-get -o DPkg::Lock::Timeout=60 install -y -qq --no-install-recommends "$@" >>"$LOG_FILE" 2>&1
             ;;
         dnf)    dnf install -y "$@" >>"$LOG_FILE" 2>&1 ;;
         yum)    yum install -y "$@" >>"$LOG_FILE" 2>&1 ;;
@@ -755,12 +797,18 @@ require_runtime_tools() {
 }
 
 detect_wan_interface() {
-    local iface fallback=""
+    local iface fallback="" route_iface=""
+    route_iface="$(ip -4 route get 77.88.8.8 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev") {print $(i+1); exit}}' || true)"
+    route_iface="${route_iface%%@*}"
+    if [ -n "$route_iface" ] && ! is_ignored_wan_interface "$route_iface" && ip -o link show "$route_iface" 2>/dev/null | grep -qE '<[^>]*UP[^>]*>'; then
+        echo "$route_iface"
+        return 0
+    fi
     while IFS= read -r iface; do
         iface="${iface%%@*}"
         [ -n "$iface" ] || continue
         [ -n "$fallback" ] || fallback="$iface"
-        if ! is_ignored_wan_interface "$iface" && ip link show "$iface" >/dev/null 2>&1; then
+        if ! is_ignored_wan_interface "$iface" && ip -o link show "$iface" 2>/dev/null | grep -qE '<[^>]*UP[^>]*>'; then
             echo "$iface"
             return 0
         fi
@@ -771,7 +819,7 @@ EOF
         iface="${iface%%@*}"
         [ -n "$iface" ] || continue
         [ -n "$fallback" ] || fallback="$iface"
-        if ! is_ignored_wan_interface "$iface" && ip link show "$iface" >/dev/null 2>&1; then
+        if ! is_ignored_wan_interface "$iface" && ip -o link show "$iface" 2>/dev/null | grep -qE '<[^>]*UP[^>]*>'; then
             echo "$iface"
             return 0
         fi
@@ -783,7 +831,7 @@ EOF
         [ -n "$iface" ] || continue
         [ "$iface" = "lo" ] && continue
         [ -n "$fallback" ] || fallback="$iface"
-        if ! is_ignored_wan_interface "$iface" && ip link show "$iface" >/dev/null 2>&1; then
+        if ! is_ignored_wan_interface "$iface" && ip -o link show "$iface" 2>/dev/null | grep -qE '<[^>]*UP[^>]*>'; then
             echo "$iface"
             return 0
         fi
@@ -796,7 +844,7 @@ EOF
 is_ignored_wan_interface() {
     local iface="${1%%@*}"
     case "$iface" in
-        ""|lo|"$CSQTT_IFACE"|csqtt*|csqtp*|tun*|tap*|wg*|warp*|Warp*|WARP*|CloudflareWARP*|tailscale*|zt*|docker*|br-*|veth*|cni*|flannel*|virbr*|podman*|kube*|dummy*|ifb*)
+        ""|lo|lo*|"$CSQTT_IFACE"|csqtt*|csqtp*|tun*|tap*|wg*|warp*|Warp*|WARP*|CloudflareWARP*|tailscale*|zt*|docker*|br-*|veth*|cni*|flannel*|virbr*|podman*|kube*|dummy*|ifb*|sit*|ip6tnl*|gre*|vxlan*)
             return 0
             ;;
     esac
@@ -808,7 +856,54 @@ detect_firewall() {
         die "iptables не найден: без него сервер не сможет создать рабочий TUN/NAT."
     local ver
     ver="$(iptables --version 2>/dev/null || echo unknown)"
-    log_info "Firewall backend: iptables (${ver})"
+    log_info "Firewall backend: iptables (${ver}), backend=$(detect_iptables_backend iptables)"
+}
+
+detect_iptables_backend() {
+    local cmd="${1:-iptables}" ver
+    ver="$("$cmd" --version 2>/dev/null || true)"
+    case "$ver" in
+        *legacy*) printf 'legacy' ;;
+        *) printf 'nft' ;;
+    esac
+}
+
+detect_wan_ip() {
+    local wan_if="$1" ip_val=""
+    ip_val="$(ip -4 route get 77.88.8.8 oif "$wan_if" 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src") {print $(i+1); exit}}' || true)"
+    if [ -z "$ip_val" ]; then
+        ip_val="$(ip -4 route show default dev "$wan_if" 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src") {print $(i+1); exit}}' || true)"
+    fi
+    if [ -z "$ip_val" ]; then
+        ip_val="$(ip -4 -o addr show dev "$wan_if" scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n 1 || true)"
+    fi
+    printf '%s' "$ip_val"
+}
+
+prune_stale_nat_rules() {
+    local wan_if="$1" wan_ip="$2" numbers num
+    numbers="$(iptables -w "$XT_WAIT" -t nat -S POSTROUTING 2>/dev/null | awk -v marker="$IPT_COMMENT" -v wan="$wan_if" -v wip="$wan_ip" '
+$1 == "-A" && $2 == "POSTROUTING" {
+    n++
+    if (!index($0, marker)) next
+    line = $0 " "
+    if (index(line, " -j SNAT ")) {
+        if (!index(line, " -o " wan " ") || wip == "" || !index(line, " --to-source " wip " ")) {
+            hit[++h] = n
+        }
+    } else if (index(line, " -j MASQUERADE ") && !index(line, " ! -o ")) {
+        if (!index(line, " -o " wan " ")) {
+            hit[++h] = n
+        }
+    }
+}
+END {
+    for (i = h; i >= 1; i--) print hit[i]
+}
+' || true)"
+    while IFS= read -r num; do
+        [ -n "$num" ] && iptables -w "$XT_WAIT" -t nat -D POSTROUTING "$num" >/dev/null 2>&1 || true
+    done <<< "$numbers"
 }
 
 ipt_add_or_ensure() {
@@ -835,28 +930,31 @@ fw_add_input_tcp() {
 fw_add_forward() {
     ipt_add_or_ensure filter INPUT -i "$CSQTT_IFACE" -s "$CSQTT_SUBNET" -m comment --comment "$IPT_COMMENT" -j ACCEPT || \
         die "Не удалось установить INPUT -i $CSQTT_IFACE"
-    ipt_add_or_ensure filter FORWARD -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT || true
     ipt_add_or_ensure filter FORWARD -i "$CSQTT_IFACE" -m comment --comment "$IPT_COMMENT" -j ACCEPT || \
         die "Не удалось установить FORWARD -i $CSQTT_IFACE"
     ipt_add_or_ensure filter FORWARD -o "$CSQTT_IFACE" -m comment --comment "$IPT_COMMENT" -j ACCEPT || \
         die "Не удалось установить FORWARD -o $CSQTT_IFACE"
+    if iptables -w "$XT_WAIT" -S DOCKER-USER >/dev/null 2>&1; then
+        ipt_add_or_ensure filter DOCKER-USER -i "$CSQTT_IFACE" -m comment --comment "$IPT_COMMENT" -j ACCEPT || true
+        ipt_add_or_ensure filter DOCKER-USER -o "$CSQTT_IFACE" -m comment --comment "$IPT_COMMENT" -j ACCEPT || true
+    fi
 }
 
 fw_add_masquerade() {
-    local iface="$1" subnet="$2"
+    local iface="$1" subnet="$2" wan_ip=""
     if [ -n "$iface" ]; then
-        iptables -w "$XT_WAIT" -t nat -C POSTROUTING -s "$subnet" -o "$iface" -m comment --comment "$IPT_COMMENT" -j MASQUERADE >/dev/null 2>&1 || \
-            iptables -w "$XT_WAIT" -t nat -A POSTROUTING -s "$subnet" -o "$iface" -m comment --comment "$IPT_COMMENT" -j MASQUERADE >>"$LOG_FILE" 2>&1 || true
-        local wan_ip
-        wan_ip="$(ip -4 -o addr show dev "$iface" scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n 1)"
+        wan_ip="$(detect_wan_ip "$iface")"
         if [ -n "$wan_ip" ]; then
             iptables -w "$XT_WAIT" -t nat -C POSTROUTING -s "$subnet" -o "$iface" -m comment --comment "$IPT_COMMENT" -j SNAT --to-source "$wan_ip" >/dev/null 2>&1 || \
                 iptables -w "$XT_WAIT" -t nat -I POSTROUTING 1 -s "$subnet" -o "$iface" -m comment --comment "$IPT_COMMENT" -j SNAT --to-source "$wan_ip" >>"$LOG_FILE" 2>&1 || true
         fi
+        iptables -w "$XT_WAIT" -t nat -C POSTROUTING -s "$subnet" -o "$iface" -m comment --comment "$IPT_COMMENT" -j MASQUERADE >/dev/null 2>&1 || \
+            iptables -w "$XT_WAIT" -t nat -A POSTROUTING -s "$subnet" -o "$iface" -m comment --comment "$IPT_COMMENT" -j MASQUERADE >>"$LOG_FILE" 2>&1 || true
     fi
     iptables -w "$XT_WAIT" -t nat -C POSTROUTING -s "$subnet" ! -o "$CSQTT_IFACE" -m comment --comment "$IPT_COMMENT" -j MASQUERADE >/dev/null 2>&1 || \
         iptables -w "$XT_WAIT" -t nat -A POSTROUTING -s "$subnet" ! -o "$CSQTT_IFACE" -m comment --comment "$IPT_COMMENT" -j MASQUERADE >>"$LOG_FILE" 2>&1 || \
         die "Не удалось установить NAT MASQUERADE"
+    [ -n "$iface" ] && prune_stale_nat_rules "$iface" "$wan_ip"
 }
 
 fw_add_mss_clamping() {
@@ -867,12 +965,42 @@ fw_add_mss_clamping() {
         die "Не удалось установить входящий TCP MSS clamping"
 }
 
+ip6t_add_or_ensure() {
+    local table="$1" chain="$2"
+    shift 2
+    local -a targs=()
+    [ "$table" = "filter" ] || targs=(-t "$table")
+    ip6tables -w "$XT_WAIT" "${targs[@]}" -C "$chain" "$@" >/dev/null 2>&1 || \
+        ip6tables -w "$XT_WAIT" "${targs[@]}" -I "$chain" 1 "$@" >>"$LOG_FILE" 2>&1
+}
+
+fw_add_ipv6() {
+    command -v ip6tables >/dev/null 2>&1 || return 0
+    [ "$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null || echo 1)" = "0" ] || return 0
+    ip6tables -w "$XT_WAIT" -S FORWARD >/dev/null 2>&1 || return 0
+
+    ip6t_add_or_ensure filter INPUT -p udp --dport "$PEER_PORT" -m comment --comment "$IPT_COMMENT" -j ACCEPT || true
+    ip6t_add_or_ensure filter INPUT -p tcp --dport "$WEB_PORT" -m comment --comment "$IPT_COMMENT" -j ACCEPT || true
+    ip6t_add_or_ensure filter INPUT -p tcp --dport "$LE_HTTP_PORT" -m comment --comment "$IPT_COMMENT" -j ACCEPT || true
+    ip6t_add_or_ensure filter INPUT -i "$CSQTT_IFACE" -s "$CSQTT_SUBNET6" -m comment --comment "$IPT_COMMENT" -j ACCEPT || true
+    ip6t_add_or_ensure filter FORWARD -i "$CSQTT_IFACE" -m comment --comment "$IPT_COMMENT" -j ACCEPT || true
+    ip6t_add_or_ensure filter FORWARD -o "$CSQTT_IFACE" -m comment --comment "$IPT_COMMENT" -j ACCEPT || true
+    if ip6tables -w "$XT_WAIT" -S DOCKER-USER >/dev/null 2>&1; then
+        ip6t_add_or_ensure filter DOCKER-USER -i "$CSQTT_IFACE" -m comment --comment "$IPT_COMMENT" -j ACCEPT || true
+        ip6t_add_or_ensure filter DOCKER-USER -o "$CSQTT_IFACE" -m comment --comment "$IPT_COMMENT" -j ACCEPT || true
+    fi
+    ip6tables -w "$XT_WAIT" -t nat -C POSTROUTING -s "$CSQTT_SUBNET6" ! -o "$CSQTT_IFACE" -m comment --comment "$IPT_COMMENT" -j MASQUERADE >/dev/null 2>&1 || \
+        ip6tables -w "$XT_WAIT" -t nat -A POSTROUTING -s "$CSQTT_SUBNET6" ! -o "$CSQTT_IFACE" -m comment --comment "$IPT_COMMENT" -j MASQUERADE >>"$LOG_FILE" 2>&1 || true
+    ip6t_add_or_ensure mangle FORWARD -s "$CSQTT_SUBNET6" -p tcp -m tcp --tcp-flags SYN,RST SYN -m comment --comment "$IPT_COMMENT" -j TCPMSS --clamp-mss-to-pmtu || true
+    ip6t_add_or_ensure mangle FORWARD -d "$CSQTT_SUBNET6" -p tcp -m tcp --tcp-flags SYN,RST SYN -m comment --comment "$IPT_COMMENT" -j TCPMSS --clamp-mss-to-pmtu || true
+}
+
 delete_marked_rules() {
-    local table="$1" chain="$2" marker="$3" i numbers number
+    local table="$1" chain="$2" marker="$3" cmd="${4:-iptables}" i numbers number
     local -a targs=()
     [ "$table" = "filter" ] || targs=(-t "$table")
     for i in 1 2 3 4 5 6 7 8; do
-        numbers="$(iptables -w "$XT_WAIT" "${targs[@]}" -S "$chain" 2>/dev/null | awk -v chain="$chain" -v marker="$marker" '
+        numbers="$("$cmd" -w "$XT_WAIT" "${targs[@]}" -S "$chain" 2>/dev/null | awk -v chain="$chain" -v marker="$marker" '
 $1 == "-A" && $2 == chain {
     n++
     if (index($0, marker)) hit[++h] = n
@@ -883,7 +1011,7 @@ END {
 ')" || return 0
         [ -n "$numbers" ] || break
         while IFS= read -r number; do
-            [ -n "$number" ] && iptables -w "$XT_WAIT" "${targs[@]}" -D "$chain" "$number" >/dev/null 2>&1 || true
+            [ -n "$number" ] && "$cmd" -w "$XT_WAIT" "${targs[@]}" -D "$chain" "$number" >/dev/null 2>&1 || true
         done <<EOF
 $numbers
 EOF
@@ -891,16 +1019,19 @@ EOF
 }
 
 cleanup_csqtt_netfilter_rules() {
-    local table chain marker markers
+    local table chain marker markers cmd
     if [ "$CSQTT_ROLE" = side ]; then
         markers="$IPT_COMMENT $IPT_TPROXY_COMMENT"          # its own two tags; stock's are not superstrings of them
     else
         markers="$IPT_COMMENT CSQTT_MIRRORED CSQTT_TPROXY CSQTT_LOCAL_SOCKS CSQTT_LOCAL_SOCKS_MARK CSQTT_SOCKS CSQTT_CASCADE_NO_QUIC"
     fi
-    for marker in $markers; do
-        for table in filter nat mangle; do
-            for chain in INPUT FORWARD PREROUTING POSTROUTING OUTPUT; do
-                delete_marked_rules "$table" "$chain" "$marker"
+    for cmd in iptables ip6tables; do
+        command -v "$cmd" >/dev/null 2>&1 || continue
+        for marker in $markers; do
+            for table in filter nat mangle; do
+                for chain in INPUT FORWARD PREROUTING POSTROUTING OUTPUT DOCKER-USER; do
+                    delete_marked_rules "$table" "$chain" "$marker" "$cmd"
+                done
             done
         done
     done
@@ -943,7 +1074,7 @@ clear_runtime_config_preserving_database() {
     for entry in "$CSQTT_CONFIG_DIR"/*; do
         base="${entry##*/}"
         case "$base" in
-            "$CSQTT_DATABASE_FILE"|"$CSQTT_DATABASE_WAL_FILE"|"$CSQTT_DATABASE_SHM_FILE"|"$CSQTT_LEGACY_MIGRATION_JSON"|"$CSQTT_LEGACY_MIGRATION_IMPORTED_JSON"|web_cert.pem|web_key.pem|letsencrypt-ip.env|runtime-archive) continue ;;
+            "$CSQTT_DATABASE_FILE"|"$CSQTT_DATABASE_WAL_FILE"|"$CSQTT_DATABASE_SHM_FILE"|"$CSQTT_LEGACY_MIGRATION_JSON"|"$CSQTT_LEGACY_MIGRATION_IMPORTED_JSON"|csqtt.env|web_cert.pem|web_key.pem|letsencrypt-ip.env|runtime-archive) continue ;;
         esac
         rm -rf -- "$entry"
     done
@@ -1029,8 +1160,21 @@ finish_deployment() {
     if command -v docker >/dev/null 2>&1 && [ -n "$CSQTT_DOCKER_CANDIDATE_IMAGE" ]; then
         docker image rm "$CSQTT_DOCKER_CANDIDATE_IMAGE" >/dev/null 2>&1 || \
             log_warn "Не удалось снять временный Docker tag $CSQTT_DOCKER_CANDIDATE_IMAGE"
+        CSQTT_DOCKER_CANDIDATE_IMAGE=""
+    fi
+    if [ "$DEPLOY_MODE" = "docker" ]; then
+        remove_csqtt_docker_images "$CSQTT_DOCKER_IMAGE"
+        if [ -n "$CSQTT_DOCKER_PREV_IMAGE_ID" ]; then
+            local cur_id
+            cur_id="$(docker image inspect --format '{{.Id}}' "$CSQTT_DOCKER_IMAGE" 2>/dev/null || true)"
+            if [ -n "$cur_id" ] && [ "$CSQTT_DOCKER_PREV_IMAGE_ID" != "$cur_id" ]; then
+                timeout 10 docker image rm "$CSQTT_DOCKER_PREV_IMAGE_ID" >/dev/null 2>&1 || true
+            fi
+            CSQTT_DOCKER_PREV_IMAGE_ID=""
+        fi
     fi
     cleanup_deploy_uploads
+    DEPLOY_PHASE="done"
 }
 
 cleanup_legacy_proxy_interfaces() {
@@ -1088,6 +1232,9 @@ csqtt_cleanup() {
     fi
 
     remove_all_csqtt_docker_containers
+    if [ "$DEPLOY_MODE" = "systemd" ]; then
+        remove_csqtt_docker_images
+    fi
 
     if command -v systemctl >/dev/null 2>&1; then
         stop_csqtt_docker_prereq
@@ -1123,8 +1270,7 @@ setup_sysctl() {
     prog 0.25 "Sysctl..."
     echo "⚙️  Настройка сетевых параметров..."
 
-    modprobe tcp_bbr 2>/dev/null || true
-    if [ -d /etc/modules-load.d ]; then
+    if modprobe tcp_bbr 2>/dev/null && [ -d /etc/modules-load.d ]; then
         echo "tcp_bbr" > /etc/modules-load.d/bbr.conf 2>/dev/null || true
     fi
 
@@ -1143,6 +1289,7 @@ setup_sysctl() {
             echo 2 > "$dev/accept_ra" 2>/dev/null || true
         fi
     done
+    echo 131072 > /proc/sys/net/ipv4/tcp_notsent_lowat 2>/dev/null || true
     mkdir -p /etc/sysctl.d
     cat > "$CSQTT_SYSCTL_FILE" << 'SYSEOF'
 net.ipv4.ip_forward = 1
@@ -1166,6 +1313,7 @@ net.ipv4.tcp_window_scaling = 1
 net.ipv4.tcp_sack = 1
 net.ipv4.tcp_timestamps = 1
 net.ipv4.tcp_fastopen = 3
+net.ipv4.tcp_notsent_lowat = 131072
 SYSEOF
 
     cat > "$CSQTT_UDP_SYSCTL_FILE" << 'SYSEOF'
@@ -1208,10 +1356,16 @@ setup_nat_and_firewall() {
     # box running other software networkd may remove routes it did not configure), and on a netplan box it undoes the line
     # above: networkd resets accept_ra on the links it manages. The server is IPv4-only; 2.1.9 never did it. Dropped in 2.5.2.
 
+    load_kernel_network_modules
+
     local gw_ip
-    gw_ip="$(ip -4 route show default 2>/dev/null | awk '/default/ {for(i=1;i<=NF;i++) if($i=="via") {print $(i+1); break}}')"
-    if [ -n "$gw_ip" ]; then
-        ip route replace "$gw_ip" dev "$iface" scope link >>"$LOG_FILE" 2>&1 || true
+    if ip -4 route show default dev "$iface" 2>/dev/null | grep -q 'onlink' || \
+       ip -4 -o addr show dev "$iface" scope global 2>/dev/null | grep -q '/32 '; then
+        gw_ip="$(ip -4 route show default dev "$iface" 2>/dev/null | awk '/via/ {for(i=1;i<=NF;i++) if($i=="via") {print $(i+1); exit}}')"
+        [ -n "$gw_ip" ] || gw_ip="$(ip -4 route show default 2>/dev/null | awk '/via/ {for(i=1;i<=NF;i++) if($i=="via") {print $(i+1); exit}}')"
+        if [ -n "$gw_ip" ]; then
+            ip route replace "$gw_ip" dev "$iface" scope link >>"$LOG_FILE" 2>&1 || true
+        fi
     fi
 
     fw_add_input_udp "$PEER_PORT"
@@ -1219,10 +1373,9 @@ setup_nat_and_firewall() {
     fw_add_input_tcp "$LE_HTTP_PORT"
 
     fw_add_forward
-
     fw_add_masquerade "$iface" "$CSQTT_SUBNET"
-    
     fw_add_mss_clamping "$CSQTT_SUBNET"
+    fw_add_ipv6
 
     echo "✓ NAT: MASQUERADE на $iface для $CSQTT_SUBNET"
     echo "✓ Порты CSQTT: ${PEER_PORT}/udp(PEER), ${WEB_PORT}/tcp(WEB), ${LE_HTTP_PORT}/tcp(LE)"
@@ -1234,7 +1387,7 @@ write_network_helper() {
     cat > "$target" << NETEOF
 #!/bin/sh
 set -eu
-    PEER_PORT="$PEER_PORT"
+PEER_PORT="$PEER_PORT"
 WEB_PORT="$WEB_PORT"
 LE_HTTP_PORT="$LE_HTTP_PORT"
 CSQTT_IFACE="$CSQTT_IFACE"
@@ -1247,29 +1400,39 @@ NETWORK_READY_FILE="$CSQTT_DOCKER_NETWORK_READY"
 
 command -v ip >/dev/null 2>&1 || exit 20
 command -v iptables >/dev/null 2>&1 || exit 21
-[ -w /proc/sys/net/ipv4/ip_forward ] && echo 1 > /proc/sys/net/ipv4/ip_forward 2>/dev/null || true
-[ -w /proc/sys/net/ipv6/conf/all/forwarding ] && echo 1 > /proc/sys/net/ipv6/conf/all/forwarding 2>/dev/null || true
-[ -w /proc/sys/net/ipv4/conf/all/rp_filter ] && echo 2 > /proc/sys/net/ipv4/conf/all/rp_filter 2>/dev/null || true
-[ -w /proc/sys/net/ipv4/conf/default/rp_filter ] && echo 2 > /proc/sys/net/ipv4/conf/default/rp_filter 2>/dev/null || true
-[ -w /proc/sys/net/ipv4/tcp_notsent_lowat ] && echo 131072 > /proc/sys/net/ipv4/tcp_notsent_lowat 2>/dev/null || true
+[ -w /proc/sys/net/ipv4/ip_forward ] && (echo 1 > /proc/sys/net/ipv4/ip_forward) 2>/dev/null || true
+[ -w /proc/sys/net/ipv6/conf/all/forwarding ] && (echo 1 > /proc/sys/net/ipv6/conf/all/forwarding) 2>/dev/null || true
+[ -w /proc/sys/net/ipv4/conf/all/rp_filter ] && (echo 2 > /proc/sys/net/ipv4/conf/all/rp_filter) 2>/dev/null || true
+[ -w /proc/sys/net/ipv4/conf/default/rp_filter ] && (echo 2 > /proc/sys/net/ipv4/conf/default/rp_filter) 2>/dev/null || true
+[ -w /proc/sys/net/ipv4/tcp_notsent_lowat ] && (echo 131072 > /proc/sys/net/ipv4/tcp_notsent_lowat) 2>/dev/null || true
 
 is_ignored_wan_interface() {
     ignored_iface="\${1%%@*}"
     case "\$ignored_iface" in
-        ""|lo|"\$CSQTT_IFACE"|csqtt*|csqtp*|tun*|tap*|wg*|warp*|Warp*|WARP*|CloudflareWARP*|tailscale*|zt*|docker*|br-*|veth*|cni*|flannel*|virbr*|podman*|kube*|dummy*|ifb*)
+        ""|lo|lo*|"\$CSQTT_IFACE"|csqtt*|csqtp*|tun*|tap*|wg*|warp*|Warp*|WARP*|CloudflareWARP*|tailscale*|zt*|docker*|br-*|veth*|cni*|flannel*|virbr*|podman*|kube*|dummy*|ifb*|sit*|ip6tnl*|gre*|vxlan*)
             return 0
             ;;
     esac
     return 1
 }
 
+iface_is_up() {
+    ip -o link show "\$1" 2>/dev/null | grep -qE '<[^>]*UP[^>]*>'
+}
+
 detect_wan_interface() {
     fallback=""
+    route_iface=\$(ip -4 route get 77.88.8.8 2>/dev/null | awk '{for(i=1;i<=NF;i++) if(\$i=="dev") {print \$(i+1); exit}}' || true)
+    route_iface="\${route_iface%%@*}"
+    if [ -n "\$route_iface" ] && ! is_ignored_wan_interface "\$route_iface" && iface_is_up "\$route_iface"; then
+        echo "\$route_iface"
+        return 0
+    fi
     for iface in \$(ip -o -4 route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if(\$i=="dev") {print \$(i+1); break}}'); do
         iface="\${iface%%@*}"
         [ -n "\$iface" ] || continue
         [ -n "\$fallback" ] || fallback="\$iface"
-        if ! is_ignored_wan_interface "\$iface" && ip link show "\$iface" >/dev/null 2>&1; then
+        if ! is_ignored_wan_interface "\$iface" && iface_is_up "\$iface"; then
             echo "\$iface"
             return 0
         fi
@@ -1278,7 +1441,7 @@ detect_wan_interface() {
         iface="\${iface%%@*}"
         [ -n "\$iface" ] || continue
         [ -n "\$fallback" ] || fallback="\$iface"
-        if ! is_ignored_wan_interface "\$iface" && ip link show "\$iface" >/dev/null 2>&1; then
+        if ! is_ignored_wan_interface "\$iface" && iface_is_up "\$iface"; then
             echo "\$iface"
             return 0
         fi
@@ -1288,7 +1451,7 @@ detect_wan_interface() {
         [ -n "\$iface" ] || continue
         [ "\$iface" = "lo" ] && continue
         [ -n "\$fallback" ] || fallback="\$iface"
-        if ! is_ignored_wan_interface "\$iface" && ip link show "\$iface" >/dev/null 2>&1; then
+        if ! is_ignored_wan_interface "\$iface" && iface_is_up "\$iface"; then
             echo "\$iface"
             return 0
         fi
@@ -1296,59 +1459,112 @@ detect_wan_interface() {
     [ -n "\$fallback" ] && echo "\$fallback"
 }
 
+detect_wan_ip() {
+    wan_if="\$1"
+    ip_val=\$(ip -4 route get 77.88.8.8 oif "\$wan_if" 2>/dev/null | awk '{for(i=1;i<=NF;i++) if(\$i=="src") {print \$(i+1); exit}}' || true)
+    if [ -z "\$ip_val" ]; then
+        ip_val=\$(ip -4 route show default dev "\$wan_if" 2>/dev/null | awk '{for(i=1;i<=NF;i++) if(\$i=="src") {print \$(i+1); exit}}' || true)
+    fi
+    if [ -z "\$ip_val" ]; then
+        ip_val=\$(ip -4 -o addr show dev "\$wan_if" scope global 2>/dev/null | awk '{print \$4}' | cut -d/ -f1 | head -n 1 || true)
+    fi
+    printf '%s' "\$ip_val"
+}
+
 WAN_IFACE=""
 network_waited=0
 while [ "\$network_waited" -lt 90 ]; do
     candidate_iface=\$(detect_wan_interface || true)
     if [ -n "\$candidate_iface" ] && ip link show "\$candidate_iface" >/dev/null 2>&1 && \
-       ip -o -4 route show default 2>/dev/null | grep -q .; then
-        WAN_IFACE="\$candidate_iface"
-        break
+       { ip -o -4 route show default 2>/dev/null | grep -q . || ip -4 route get 77.88.8.8 >/dev/null 2>&1; }; then
+        if [ -n "\$(detect_wan_ip "\$candidate_iface")" ] || [ "\$network_waited" -ge 10 ]; then
+            WAN_IFACE="\$candidate_iface"
+            break
+        fi
     fi
     network_waited=\$((network_waited + 1))
     sleep 1
 done
 [ -n "\$WAN_IFACE" ] || exit 22
-[ -w "/proc/sys/net/ipv4/conf/\$WAN_IFACE/rp_filter" ] && echo 2 > "/proc/sys/net/ipv4/conf/\$WAN_IFACE/rp_filter" 2>/dev/null || true
-[ -w "/proc/sys/net/ipv4/conf/\$CSQTT_IFACE/rp_filter" ] && echo 2 > "/proc/sys/net/ipv4/conf/\$CSQTT_IFACE/rp_filter" 2>/dev/null || true
 
-# Для /32 сетей с onlink-шлюзом обеспечиваем явный host route к шлюзу
-gw=\$(ip -4 route show default 2>/dev/null | awk '/default/ {for(i=1;i<=NF;i++) if(\$i=="via") {print \$(i+1); break}}')
-if [ -n "\$gw" ]; then
-    ip route replace "\$gw" dev "\$WAN_IFACE" scope link 2>/dev/null || true
-fi
+[ -w "/proc/sys/net/ipv4/conf/\$WAN_IFACE/rp_filter" ] && (echo 2 > "/proc/sys/net/ipv4/conf/\$WAN_IFACE/rp_filter") 2>/dev/null || true
+[ -w "/proc/sys/net/ipv4/conf/\$CSQTT_IFACE/rp_filter" ] && (echo 2 > "/proc/sys/net/ipv4/conf/\$CSQTT_IFACE/rp_filter") 2>/dev/null || true
+[ -w "/proc/sys/net/ipv6/conf/\$WAN_IFACE/accept_ra" ] && (echo 2 > "/proc/sys/net/ipv6/conf/\$WAN_IFACE/accept_ra") 2>/dev/null || true
 
-if ip link show "\$CSQTT_IFACE" >/dev/null 2>&1; then
-    ip link set dev "\$CSQTT_IFACE" txqueuelen 1000 2>/dev/null || true
+# Для /32 и onlink-сетей обеспечиваем явный host route к шлюзу
+if ip -4 route show default dev "\$WAN_IFACE" 2>/dev/null | grep -q 'onlink' || \
+   ip -4 -o addr show dev "\$WAN_IFACE" scope global 2>/dev/null | grep -q '/32 '; then
+    gw=\$(ip -4 route show default dev "\$WAN_IFACE" 2>/dev/null | awk '/via/ {for(i=1;i<=NF;i++) if(\$i=="via") {print \$(i+1); exit}}' || true)
+    [ -n "\$gw" ] || gw=\$(ip -4 route show default 2>/dev/null | awk '/via/ {for(i=1;i<=NF;i++) if(\$i=="via") {print \$(i+1); exit}}' || true)
+    if [ -n "\$gw" ]; then
+        ip route replace "\$gw" dev "\$WAN_IFACE" scope link 2>/dev/null || true
+    fi
 fi
 
 ipt() { iptables -w "\$XT_WAIT" "\$@"; }
-ipt -C INPUT -p udp --dport "\$PEER_PORT" -m comment --comment "\$IPT_COMMENT" -j ACCEPT 2>/dev/null || ipt -I INPUT -p udp --dport "\$PEER_PORT" -m comment --comment "\$IPT_COMMENT" -j ACCEPT
-ipt -C INPUT -p tcp --dport "\$WEB_PORT" -m comment --comment "\$IPT_COMMENT" -j ACCEPT 2>/dev/null || ipt -I INPUT -p tcp --dport "\$WEB_PORT" -m comment --comment "\$IPT_COMMENT" -j ACCEPT
-ipt -C INPUT -p tcp --dport "\$LE_HTTP_PORT" -m comment --comment "\$IPT_COMMENT" -j ACCEPT 2>/dev/null || ipt -I INPUT -p tcp --dport "\$LE_HTTP_PORT" -m comment --comment "\$IPT_COMMENT" -j ACCEPT
-ipt -C INPUT -i "\$CSQTT_IFACE" -s "\$SUBNET" -m comment --comment "\$IPT_COMMENT" -j ACCEPT 2>/dev/null || ipt -I INPUT -i "\$CSQTT_IFACE" -s "\$SUBNET" -m comment --comment "\$IPT_COMMENT" -j ACCEPT
-ipt -C FORWARD -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || ipt -I FORWARD 1 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
-ipt -C FORWARD -i "\$CSQTT_IFACE" -m comment --comment "\$IPT_COMMENT" -j ACCEPT 2>/dev/null || ipt -I FORWARD -i "\$CSQTT_IFACE" -m comment --comment "\$IPT_COMMENT" -j ACCEPT
-ipt -C FORWARD -o "\$CSQTT_IFACE" -m comment --comment "\$IPT_COMMENT" -j ACCEPT 2>/dev/null || ipt -I FORWARD -o "\$CSQTT_IFACE" -m comment --comment "\$IPT_COMMENT" -j ACCEPT
-ipt -t nat -C POSTROUTING -s "\$SUBNET" -o "\$WAN_IFACE" -m comment --comment "\$IPT_COMMENT" -j MASQUERADE 2>/dev/null || ipt -t nat -A POSTROUTING -s "\$SUBNET" -o "\$WAN_IFACE" -m comment --comment "\$IPT_COMMENT" -j MASQUERADE || true
-ipt -t nat -C POSTROUTING -s "\$SUBNET" ! -o "\$CSQTT_IFACE" -m comment --comment "\$IPT_COMMENT" -j MASQUERADE 2>/dev/null || ipt -t nat -A POSTROUTING -s "\$SUBNET" ! -o "\$CSQTT_IFACE" -m comment --comment "\$IPT_COMMENT" -j MASQUERADE
-WAN_IP="\$(ip -4 -o addr show dev "\$WAN_IFACE" scope global 2>/dev/null | awk '{print \$4}' | cut -d/ -f1 | head -n 1)"
+ipt -C INPUT -p udp --dport "\$PEER_PORT" -m comment --comment "\$IPT_COMMENT" -j ACCEPT 2>/dev/null || ipt -I INPUT 1 -p udp --dport "\$PEER_PORT" -m comment --comment "\$IPT_COMMENT" -j ACCEPT
+ipt -C INPUT -p tcp --dport "\$WEB_PORT" -m comment --comment "\$IPT_COMMENT" -j ACCEPT 2>/dev/null || ipt -I INPUT 1 -p tcp --dport "\$WEB_PORT" -m comment --comment "\$IPT_COMMENT" -j ACCEPT
+ipt -C INPUT -p tcp --dport "\$LE_HTTP_PORT" -m comment --comment "\$IPT_COMMENT" -j ACCEPT 2>/dev/null || ipt -I INPUT 1 -p tcp --dport "\$LE_HTTP_PORT" -m comment --comment "\$IPT_COMMENT" -j ACCEPT
+ipt -C INPUT -i "\$CSQTT_IFACE" -s "\$SUBNET" -m comment --comment "\$IPT_COMMENT" -j ACCEPT 2>/dev/null || ipt -I INPUT 1 -i "\$CSQTT_IFACE" -s "\$SUBNET" -m comment --comment "\$IPT_COMMENT" -j ACCEPT
+ipt -C FORWARD -i "\$CSQTT_IFACE" -m comment --comment "\$IPT_COMMENT" -j ACCEPT 2>/dev/null || ipt -I FORWARD 1 -i "\$CSQTT_IFACE" -m comment --comment "\$IPT_COMMENT" -j ACCEPT
+ipt -C FORWARD -o "\$CSQTT_IFACE" -m comment --comment "\$IPT_COMMENT" -j ACCEPT 2>/dev/null || ipt -I FORWARD 1 -o "\$CSQTT_IFACE" -m comment --comment "\$IPT_COMMENT" -j ACCEPT
+if ipt -S DOCKER-USER >/dev/null 2>&1; then
+    ipt -C DOCKER-USER -i "\$CSQTT_IFACE" -m comment --comment "\$IPT_COMMENT" -j ACCEPT 2>/dev/null || ipt -I DOCKER-USER 1 -i "\$CSQTT_IFACE" -m comment --comment "\$IPT_COMMENT" -j ACCEPT 2>/dev/null || true
+    ipt -C DOCKER-USER -o "\$CSQTT_IFACE" -m comment --comment "\$IPT_COMMENT" -j ACCEPT 2>/dev/null || ipt -I DOCKER-USER 1 -o "\$CSQTT_IFACE" -m comment --comment "\$IPT_COMMENT" -j ACCEPT 2>/dev/null || true
+fi
+
+WAN_IP="\$(detect_wan_ip "\$WAN_IFACE")"
 if [ -n "\$WAN_IP" ]; then
     ipt -t nat -C POSTROUTING -s "\$SUBNET" -o "\$WAN_IFACE" -m comment --comment "\$IPT_COMMENT" -j SNAT --to-source "\$WAN_IP" 2>/dev/null || \
-    ipt -t nat -I POSTROUTING 1 -s "\$SUBNET" -o "\$WAN_IFACE" -m comment --comment "\$IPT_COMMENT" -j SNAT --to-source "\$WAN_IP" 2>/dev/null || true
+        ipt -t nat -I POSTROUTING 1 -s "\$SUBNET" -o "\$WAN_IFACE" -m comment --comment "\$IPT_COMMENT" -j SNAT --to-source "\$WAN_IP" 2>/dev/null || true
 fi
-ipt -t mangle -C FORWARD -s "\$SUBNET" -p tcp -m tcp --tcp-flags SYN,RST SYN -m comment --comment "\$IPT_COMMENT" -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || ipt -t mangle -I FORWARD -s "\$SUBNET" -p tcp -m tcp --tcp-flags SYN,RST SYN -m comment --comment "\$IPT_COMMENT" -j TCPMSS --clamp-mss-to-pmtu
-ipt -t mangle -C FORWARD -d "\$SUBNET" -p tcp -m tcp --tcp-flags SYN,RST SYN -m comment --comment "\$IPT_COMMENT" -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || ipt -t mangle -I FORWARD -d "\$SUBNET" -p tcp -m tcp --tcp-flags SYN,RST SYN -m comment --comment "\$IPT_COMMENT" -j TCPMSS --clamp-mss-to-pmtu
+ipt -t nat -C POSTROUTING -s "\$SUBNET" -o "\$WAN_IFACE" -m comment --comment "\$IPT_COMMENT" -j MASQUERADE 2>/dev/null || ipt -t nat -A POSTROUTING -s "\$SUBNET" -o "\$WAN_IFACE" -m comment --comment "\$IPT_COMMENT" -j MASQUERADE || true
+ipt -t nat -C POSTROUTING -s "\$SUBNET" ! -o "\$CSQTT_IFACE" -m comment --comment "\$IPT_COMMENT" -j MASQUERADE 2>/dev/null || ipt -t nat -A POSTROUTING -s "\$SUBNET" ! -o "\$CSQTT_IFACE" -m comment --comment "\$IPT_COMMENT" -j MASQUERADE
 
-if command -v ip6tables >/dev/null 2>&1 && ip -6 route show default 2>/dev/null | grep -q .; then
+# Удаляем устаревшие SNAT/MASQUERADE правила только после вставки актуальных
+stale_nat_nums=\$(ipt -t nat -S POSTROUTING 2>/dev/null | awk -v marker="\$IPT_COMMENT" -v wan="\$WAN_IFACE" -v wip="\$WAN_IP" '
+\$1 == "-A" && \$2 == "POSTROUTING" {
+    n++
+    if (!index(\$0, marker)) next
+    line = \$0 " "
+    if (index(line, " -j SNAT ")) {
+        if (!index(line, " -o " wan " ") || wip == "" || !index(line, " --to-source " wip " ")) {
+            hit[++h] = n
+        }
+    } else if (index(line, " -j MASQUERADE ") && !index(line, " ! -o ")) {
+        if (!index(line, " -o " wan " ")) {
+            hit[++h] = n
+        }
+    }
+}
+END {
+    for (i = h; i >= 1; i--) print hit[i]
+}
+' || true)
+for num in \$stale_nat_nums; do
+    ipt -t nat -D POSTROUTING "\$num" 2>/dev/null || true
+done
+
+ipt -t mangle -C FORWARD -s "\$SUBNET" -p tcp -m tcp --tcp-flags SYN,RST SYN -m comment --comment "\$IPT_COMMENT" -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || ipt -t mangle -I FORWARD 1 -s "\$SUBNET" -p tcp -m tcp --tcp-flags SYN,RST SYN -m comment --comment "\$IPT_COMMENT" -j TCPMSS --clamp-mss-to-pmtu
+ipt -t mangle -C FORWARD -d "\$SUBNET" -p tcp -m tcp --tcp-flags SYN,RST SYN -m comment --comment "\$IPT_COMMENT" -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || ipt -t mangle -I FORWARD 1 -d "\$SUBNET" -p tcp -m tcp --tcp-flags SYN,RST SYN -m comment --comment "\$IPT_COMMENT" -j TCPMSS --clamp-mss-to-pmtu
+
+if command -v ip6tables >/dev/null 2>&1 && [ "\$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null || echo 1)" = "0" ] && ip6tables -w "\$XT_WAIT" -S FORWARD >/dev/null 2>&1; then
     ip6t() { ip6tables -w "\$XT_WAIT" "\$@"; }
-    ip6t -C FORWARD -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || ip6t -I FORWARD 1 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
-    ip6t -C FORWARD -i "\$CSQTT_IFACE" -m comment --comment "\$IPT_COMMENT" -j ACCEPT 2>/dev/null || ip6t -I FORWARD -i "\$CSQTT_IFACE" -m comment --comment "\$IPT_COMMENT" -j ACCEPT
-    ip6t -C FORWARD -o "\$CSQTT_IFACE" -m comment --comment "\$IPT_COMMENT" -j ACCEPT 2>/dev/null || ip6t -I FORWARD -o "\$CSQTT_IFACE" -m comment --comment "\$IPT_COMMENT" -j ACCEPT
-    ip6t -t nat -C POSTROUTING -s "\$SUBNET6" ! -o "\$CSQTT_IFACE" -m comment --comment "\$IPT_COMMENT" -j MASQUERADE 2>/dev/null || ip6t -t nat -A POSTROUTING -s "\$SUBNET6" ! -o "\$CSQTT_IFACE" -m comment --comment "\$IPT_COMMENT" -j MASQUERADE || true
-    ip6t -t mangle -C FORWARD -s "\$SUBNET6" -p tcp -m tcp --tcp-flags SYN,RST SYN -m comment --comment "\$IPT_COMMENT" -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || ip6t -t mangle -I FORWARD -s "\$SUBNET6" -p tcp -m tcp --tcp-flags SYN,RST SYN -m comment --comment "\$IPT_COMMENT" -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || true
-    ip6t -t mangle -C FORWARD -d "\$SUBNET6" -p tcp -m tcp --tcp-flags SYN,RST SYN -m comment --comment "\$IPT_COMMENT" -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || ip6t -t mangle -I FORWARD -d "\$SUBNET6" -p tcp -m tcp --tcp-flags SYN,RST SYN -m comment --comment "\$IPT_COMMENT" -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || true
+    ip6t -C INPUT -p udp --dport "\$PEER_PORT" -m comment --comment "\$IPT_COMMENT" -j ACCEPT 2>/dev/null || ip6t -I INPUT 1 -p udp --dport "\$PEER_PORT" -m comment --comment "\$IPT_COMMENT" -j ACCEPT 2>/dev/null || true
+    ip6t -C INPUT -p tcp --dport "\$WEB_PORT" -m comment --comment "\$IPT_COMMENT" -j ACCEPT 2>/dev/null || ip6t -I INPUT 1 -p tcp --dport "\$WEB_PORT" -m comment --comment "\$IPT_COMMENT" -j ACCEPT 2>/dev/null || true
+    ip6t -C INPUT -p tcp --dport "\$LE_HTTP_PORT" -m comment --comment "\$IPT_COMMENT" -j ACCEPT 2>/dev/null || ip6t -I INPUT 1 -p tcp --dport "\$LE_HTTP_PORT" -m comment --comment "\$IPT_COMMENT" -j ACCEPT 2>/dev/null || true
+    ip6t -C INPUT -i "\$CSQTT_IFACE" -s "\$SUBNET6" -m comment --comment "\$IPT_COMMENT" -j ACCEPT 2>/dev/null || ip6t -I INPUT 1 -i "\$CSQTT_IFACE" -s "\$SUBNET6" -m comment --comment "\$IPT_COMMENT" -j ACCEPT 2>/dev/null || true
+    ip6t -C FORWARD -i "\$CSQTT_IFACE" -m comment --comment "\$IPT_COMMENT" -j ACCEPT 2>/dev/null || ip6t -I FORWARD 1 -i "\$CSQTT_IFACE" -m comment --comment "\$IPT_COMMENT" -j ACCEPT 2>/dev/null || true
+    ip6t -C FORWARD -o "\$CSQTT_IFACE" -m comment --comment "\$IPT_COMMENT" -j ACCEPT 2>/dev/null || ip6t -I FORWARD 1 -o "\$CSQTT_IFACE" -m comment --comment "\$IPT_COMMENT" -j ACCEPT 2>/dev/null || true
+    if ip6t -S DOCKER-USER >/dev/null 2>&1; then
+        ip6t -C DOCKER-USER -i "\$CSQTT_IFACE" -m comment --comment "\$IPT_COMMENT" -j ACCEPT 2>/dev/null || ip6t -I DOCKER-USER 1 -i "\$CSQTT_IFACE" -m comment --comment "\$IPT_COMMENT" -j ACCEPT 2>/dev/null || true
+        ip6t -C DOCKER-USER -o "\$CSQTT_IFACE" -m comment --comment "\$IPT_COMMENT" -j ACCEPT 2>/dev/null || ip6t -I DOCKER-USER 1 -o "\$CSQTT_IFACE" -m comment --comment "\$IPT_COMMENT" -j ACCEPT 2>/dev/null || true
+    fi
+    ip6t -t nat -C POSTROUTING -s "\$SUBNET6" ! -o "\$CSQTT_IFACE" -m comment --comment "\$IPT_COMMENT" -j MASQUERADE 2>/dev/null || ip6t -t nat -A POSTROUTING -s "\$SUBNET6" ! -o "\$CSQTT_IFACE" -m comment --comment "\$IPT_COMMENT" -j MASQUERADE 2>/dev/null || true
+    ip6t -t mangle -C FORWARD -s "\$SUBNET6" -p tcp -m tcp --tcp-flags SYN,RST SYN -m comment --comment "\$IPT_COMMENT" -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || ip6t -t mangle -I FORWARD 1 -s "\$SUBNET6" -p tcp -m tcp --tcp-flags SYN,RST SYN -m comment --comment "\$IPT_COMMENT" -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || true
+    ip6t -t mangle -C FORWARD -d "\$SUBNET6" -p tcp -m tcp --tcp-flags SYN,RST SYN -m comment --comment "\$IPT_COMMENT" -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || ip6t -t mangle -I FORWARD 1 -d "\$SUBNET6" -p tcp -m tcp --tcp-flags SYN,RST SYN -m comment --comment "\$IPT_COMMENT" -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || true
 fi
+
 umask 077
 mkdir -p "\$CSQTT_RUNTIME_DIR"
 : > "\$NETWORK_READY_FILE"
@@ -1365,6 +1581,7 @@ CSQTT_IFACE="$CSQTT_IFACE"
 PEER_PORT="$PEER_PORT"
 CSQTT_CONFIG_DIR="$CSQTT_CONFIG_DIR"
 CSQTT_ROLE="$CSQTT_ROLE"
+CSQTT_SERVICE_MANAGER="\${CSQTT_SERVICE_MANAGER:-$DEPLOY_MODE}"
 
 peer_port_is_busy() {
     ss -H -lun "sport = :\$PEER_PORT" 2>/dev/null | grep -q .
@@ -1403,6 +1620,15 @@ release_owned_peer_port() {
         peer_port_is_busy || return 0
         pids="\$(peer_port_pids)"
         if [ -z "\$pids" ]; then
+            if [ "\${CSQTT_SERVICE_MANAGER:-systemd}" = "docker" ]; then
+                if [ "\$attempt" -lt 10 ]; then
+                    sleep 0.2
+                    continue
+                fi
+                echo "[CSQTT] UDP/\$PEER_PORT is already held on host outside container namespace" >&2
+                ss -H -lun "sport = :\$PEER_PORT" >&2 || true
+                return 24
+            fi
             echo "[CSQTT] UDP/\$PEER_PORT is occupied by a runtime without visible PID" >&2
             ss -H -lunp "sport = :\$PEER_PORT" >&2 || true
             return 24
@@ -1452,10 +1678,39 @@ RECOVEREOF
     chmod 0755 "$target"
 }
 
+write_tun_post_helper() {
+    local target="$1"
+    cat > "$target" << POSTEOF
+#!/bin/sh
+set -eu
+CSQTT_IFACE="$CSQTT_IFACE"
+
+i=0
+while [ "\$i" -lt 50 ]; do
+    if ip link show "\$CSQTT_IFACE" >/dev/null 2>&1; then
+        ip link set dev "\$CSQTT_IFACE" txqueuelen 1000 2>/dev/null || true
+        [ -w "/proc/sys/net/ipv4/conf/\${CSQTT_IFACE}/rp_filter" ] && \
+            (echo 2 > "/proc/sys/net/ipv4/conf/\${CSQTT_IFACE}/rp_filter") 2>/dev/null || true
+        [ -w "/proc/sys/net/ipv6/conf/\${CSQTT_IFACE}/accept_ra" ] && \
+            (echo 2 > "/proc/sys/net/ipv6/conf/\${CSQTT_IFACE}/accept_ra") 2>/dev/null || true
+        exit 0
+    fi
+    if [ -n "\${MAINPID:-}" ] && ! kill -0 "\$MAINPID" 2>/dev/null; then
+        exit 0
+    fi
+    i=\$((i + 1))
+    sleep 0.1
+done
+exit 0
+POSTEOF
+    chmod 0755 "$target"
+}
+
 install_network_helper() {
     ensure_csqtt_directory "$CSQTT_LIB_DIR" 755
     write_network_helper "$CSQTT_LIB_DIR/network-up.sh"
     write_tun_recovery_helper "$CSQTT_LIB_DIR/tun-recover.sh"
+    write_tun_post_helper "$CSQTT_LIB_DIR/tun-post.sh"
 }
 
 verify_configured_network() {
@@ -1463,16 +1718,32 @@ verify_configured_network() {
     [ -n "$iface" ] || die "WAN-интерфейс не определён при проверке сети"
     [ "$(cat /proc/sys/net/ipv4/ip_forward 2>/dev/null || echo 0)" = "1" ] || die "IPv4 forwarding не включён"
     ip link show "$iface" >/dev/null 2>&1 || die "WAN-интерфейс $iface исчез"
+    iptables -w "$XT_WAIT" -C FORWARD -i "$CSQTT_IFACE" -m comment --comment "$IPT_COMMENT" -j ACCEPT >/dev/null 2>&1 || \
+        die "Правило iptables FORWARD для $CSQTT_IFACE отсутствует на хосте (проверьте бэкенд iptables/nft)"
+    iptables -w "$XT_WAIT" -t nat -C POSTROUTING -s "$CSQTT_SUBNET" ! -o "$CSQTT_IFACE" -m comment --comment "$IPT_COMMENT" -j MASQUERADE >/dev/null 2>&1 || \
+        die "Правило iptables NAT MASQUERADE для $CSQTT_SUBNET отсутствует на хосте"
+    ip link show "$CSQTT_IFACE" >/dev/null 2>&1 || die "TUN-интерфейс $CSQTT_IFACE не создан"
+    if ! ip link set dev "$CSQTT_IFACE" txqueuelen 1000 >>"$LOG_FILE" 2>&1; then
+        log_warn "Не удалось выставить txqueuelen 1000 на $CSQTT_IFACE (возможно ограничение гипервизора)"
+    fi
+    sysctl -w "net.ipv4.conf.${CSQTT_IFACE}.rp_filter=2" >>"$LOG_FILE" 2>&1 || true
+    local qlen=""
+    [ -r "/sys/class/net/${CSQTT_IFACE}/tx_queue_len" ] && qlen="$(cat "/sys/class/net/${CSQTT_IFACE}/tx_queue_len" 2>/dev/null || true)"
+    [ -n "$qlen" ] || qlen="$(ip -o link show "$CSQTT_IFACE" 2>/dev/null | sed -n -e 's/.*txqueuelen \([0-9][0-9]*\).*/\1/p' -e 's/.*qlen \([0-9][0-9]*\).*/\1/p' | head -n 1)"
+    [ "$qlen" = "1000" ] || log_warn "Не удалось подтвердить txqueuelen 1000 на $CSQTT_IFACE (текущее: ${qlen:-?})"
+    [ "$(cat "/proc/sys/net/ipv4/conf/${CSQTT_IFACE}/rp_filter" 2>/dev/null || echo 0)" = "2" ] || \
+        log_warn "Не удалось подтвердить rp_filter=2 на $CSQTT_IFACE"
 }
 
 setup_csqtt_binary() {
     prog 0.60 "Бинарник..."
-    echo "Установка csqtt..."
-
-    mkdir -p "$(dirname "$CSQTT_BIN")"     # never re-chmod an existing /usr/local/bin (Debian: 2775 root:staff)
-    install -m 0755 "$UPLOAD_BINARY" "$CSQTT_BIN" || \
-        die "Не удалось установить новый бинарник csqtt"
-    echo "✓ csqtt установлен: $CSQTT_BIN"
+    if [ "$DEPLOY_MODE" != "docker" ]; then
+        echo "Установка csqtt..."
+        mkdir -p "$(dirname "$CSQTT_BIN")"     # never re-chmod an existing /usr/local/bin (Debian: 2775 root:staff)
+        install -m 0755 "$UPLOAD_BINARY" "$CSQTT_BIN" || \
+            die "Не удалось установить новый бинарник csqtt"
+        echo "✓ csqtt установлен: $CSQTT_BIN"
+    fi
     if [ "$CSQTT_ROLE" = side ]; then
         mkdir -p "$CSQTT_CONFIG_DIR"
         return 0                                     # the legacy cleanup below is stock's layout, not ours to touch
@@ -1496,11 +1767,53 @@ setup_csqtt_binary() {
     mkdir -p "$CSQTT_CONFIG_DIR"
 }
 
+normalize_env_file() {
+    local src="$1" dst="$2" line key val
+    ( umask 077; : > "$dst" )
+    chmod 0600 "$dst"
+    while IFS= read -r line || [ -n "$line" ]; do
+        line="${line%$'\r'}"
+        line="${line#"${line%%[![:space:]]*}"}"
+        [ -z "$line" ] && continue
+        case "$line" in
+            \#*) continue ;;
+            export[[:space:]]*)
+                line="${line#export}"
+                line="${line#"${line%%[![:space:]]*}"}"
+                ;;
+        esac
+        case "$line" in
+            *=*) ;;
+            *) continue ;;
+        esac
+        key="${line%%=*}"
+        key="${key%"${key##*[![:space:]]}"}"
+        val="${line#*=}"
+        val="${val#"${val%%[![:space:]]*}"}"
+        val="${val%"${val##*[![:space:]]}"}"
+        case "$val" in
+            \"*\")
+                if [ "${#val}" -ge 2 ]; then
+                    val="${val#\"}"
+                    val="${val%\"}"
+                fi
+                ;;
+            \'*\')
+                if [ "${#val}" -ge 2 ]; then
+                    val="${val#\'}"
+                    val="${val%\'}"
+                fi
+                ;;
+        esac
+        printf '%s=%s\n' "$key" "$val" >> "$dst"
+    done < "$src"
+}
+
 setup_csqtt_environment() {
     ensure_csqtt_directory "$CSQTT_CONFIG_DIR" 700
-    install -m 0600 "$UPLOAD_ENV_FILE" "$CSQTT_ENV_FILE" || \
+    normalize_env_file "$UPLOAD_ENV_FILE" "$CSQTT_ENV_FILE" || \
         die "Не удалось активировать загруженную WEB-конфигурацию"
-    if ! grep -Eq '^[[:space:]]*(export[[:space:]]+)?CSQTT_PUBLIC_IP=.+$' "$CSQTT_ENV_FILE"; then
+    if ! grep -Eq '^[[:space:]]*CSQTT_PUBLIC_IP=.+$' "$CSQTT_ENV_FILE"; then
         local detected_ip="${CSQTT_PUBLIC_IP:-}"
         [ -n "$detected_ip" ] || detected_ip="$(detect_public_ipv4 2>/dev/null || true)"
         if [ -n "$detected_ip" ]; then
@@ -1580,7 +1893,7 @@ ensure_letsencrypt_client() {
     fi
 
     log_step "Подготовка Let’s Encrypt клиента..."
-    if ! command -v python3 >/dev/null 2>&1 || ! python3 -c 'import ensurepip' >/dev/null 2>&1; then
+    if ! command -v python3 >/dev/null 2>&1 || ! python3 -m ensurepip --version >/dev/null 2>&1; then
         case "$PKG_MGR" in
             apt) python_packages=(python3 python3-venv) ;;
             dnf|yum) python_packages=(python3 python3-pip) ;;
@@ -2163,7 +2476,7 @@ verify_web_panel() {
         for scheme in https http; do
             code="$(curl -k -sS -o "$probe_file" -w "%{http_code}" \
                 --connect-timeout 1 --max-time 2 \
-                "${scheme}://127.0.0.1:${WEB_PORT}/${probe_path}" 2>>"$LOG_FILE" || true)"
+                "${scheme}://127.0.0.1:${WEB_PORT}/${probe_path}" 2>/dev/null || true)"
             case "$code" in
                 200|301|302|401)
                     rm -f -- "$probe_file"
@@ -2189,7 +2502,7 @@ ensure_docker() {
             pkg_install ca-certificates curl || die "Не удалось установить curl и ca-certificates для Docker"
             local installer
             installer="$(mktemp)"
-            curl -fsSL https://get.docker.com -o "$installer" || die "Не удалось загрузить официальный установщик Docker"
+            curl -fsSL --connect-timeout 10 --max-time 60 https://get.docker.com -o "$installer" || die "Не удалось загрузить официальный установщик Docker"
             sh "$installer" >>"$LOG_FILE" 2>&1 || {
                 rm -f "$installer"
                 die "Не удалось установить Docker Engine"
@@ -2205,6 +2518,12 @@ ensure_docker() {
     fi
 
     docker --version | tee -a "$LOG_FILE"
+    local d_wait=0
+    while [ "$d_wait" -lt 10 ]; do
+        docker info >>"$LOG_FILE" 2>&1 && break
+        d_wait=$((d_wait + 1))
+        sleep 1
+    done
     docker info >>"$LOG_FILE" 2>&1 || die "Docker установлен, но демон недоступен; проверьте docker info"
     log_info "Docker Engine готов"
 }
@@ -2246,7 +2565,7 @@ check_kernel_compatibility() {
 load_kernel_network_modules() {
     command -v modprobe >/dev/null 2>&1 || return 0
     local module
-    for module in tun nf_tables ip_tables iptable_filter iptable_nat iptable_mangle nf_nat nf_conntrack xt_comment xt_MASQUERADE xt_TCPMSS; do
+    for module in tun nf_tables ip_tables iptable_filter iptable_nat iptable_mangle nf_nat nf_conntrack xt_comment xt_MASQUERADE xt_TCPMSS ip6_tables ip6table_filter ip6table_nat ip6table_mangle xt_TPROXY xt_socket xt_mark nf_tproxy_ipv4 nf_tproxy_ipv6; do
         modprobe "$module" >>"$LOG_FILE" 2>&1 || true
     done
 }
@@ -2292,9 +2611,24 @@ fi
 
 [ -c /dev/net/tun ] || exit 20
 chmod 666 /dev/net/tun 2>/dev/null || true
+
+if command -v modprobe >/dev/null 2>&1; then
+    for module in nf_tables ip_tables iptable_filter iptable_nat iptable_mangle nf_nat nf_conntrack xt_comment xt_MASQUERADE xt_TCPMSS ip6_tables ip6table_filter ip6table_nat ip6table_mangle xt_TPROXY xt_socket xt_mark nf_tproxy_ipv4 nf_tproxy_ipv6; do
+        modprobe "\$module" 2>/dev/null || true
+    done
+fi
+
+if command -v sysctl >/dev/null 2>&1; then
+    [ -f "$CSQTT_SYSCTL_FILE" ] && sysctl -p "$CSQTT_SYSCTL_FILE" >/dev/null 2>&1 || true
+    [ -f "$CSQTT_UDP_SYSCTL_FILE" ] && sysctl -p "$CSQTT_UDP_SYSCTL_FILE" >/dev/null 2>&1 || true
+fi
+
 mkdir -p ${CSQTT_RUNTIME_DIR}
 chmod 0755 ${CSQTT_RUNTIME_DIR} 2>/dev/null || true
 rm -f ${CSQTT_DOCKER_NETWORK_READY}
+if [ -d /run/xtables.lock ]; then
+    rm -rf /run/xtables.lock
+fi
 touch /run/xtables.lock
 chmod 600 /run/xtables.lock 2>/dev/null || true
 PREREQ
@@ -2305,17 +2639,17 @@ PREREQ
     cat > "$unit_tmp" << PREREQUNIT
 [Unit]
 Description=Prepare CSQTT Docker TUN and xtables lock
-After=local-fs.target
+After=local-fs.target systemd-modules-load.service systemd-sysctl.service
 Before=docker.service
 
 [Service]
 Type=oneshot
-RemainAfterExit=yes
 ExecStart=${CSQTT_DOCKER_PREREQ_HELPER}
 
 [Install]
-RequiredBy=docker.service
+WantedBy=docker.service
 PREREQUNIT
+    rm -f -- "/etc/systemd/system/docker.service.requires/${CSQTT_DOCKER_PREREQ_SERVICE}"
     install -m 0644 "$unit_tmp" "/etc/systemd/system/${CSQTT_DOCKER_PREREQ_SERVICE}"
     rm -f "$unit_tmp"
     systemctl daemon-reload || die "Не удалось обновить systemd для Docker prerequisites"
@@ -2330,48 +2664,89 @@ PREREQUNIT
 write_csqtt_dockerfile() {
     local target="$1"
     # in-image paths: the stock ones in main mode; /opt/csqtt25 in side mode (stock's container matcher looks for
-    # /usr/local/bin/csqtt in the entrypoint)
+    # /usr/local/bin/csqtt in the entrypoint). No tun-post.sh in the image: as a background child of PID 1 (csqtt,
+    # which does not reap it) it would linger as a <defunct> zombie; txqueuelen is set by the host at deploy time
+    # and re-asserted by the HEALTHCHECK after reboot. (tun-post.sh stays for systemd, where PID 1 reaps it.)
     cat > "$target" << 'DOCKERFILE'
 FROM alpine:3.21
 ARG CSQTT_BUILD_DNS_PRIMARY
 ARG CSQTT_BUILD_DNS_SECONDARY
-RUN set -eu; if [ -n "${CSQTT_BUILD_DNS_PRIMARY:-}" ]; then printf 'nameserver %s\n' "$CSQTT_BUILD_DNS_PRIMARY" > /etc/resolv.conf; fi; if [ -n "${CSQTT_BUILD_DNS_SECONDARY:-}" ]; then printf 'nameserver %s\n' "$CSQTT_BUILD_DNS_SECONDARY" >> /etc/resolv.conf; fi; timeout -k 5s 120s apk add --no-cache --no-progress ca-certificates iproute2 iptables; rm -rf /var/cache/apk/*
+RUN set -eu; \
+    if [ -n "${CSQTT_BUILD_DNS_PRIMARY:-}" ]; then printf 'nameserver %s\n' "$CSQTT_BUILD_DNS_PRIMARY" > /etc/resolv.conf; fi; \
+    if [ -n "${CSQTT_BUILD_DNS_SECONDARY:-}" ]; then printf 'nameserver %s\n' "$CSQTT_BUILD_DNS_SECONDARY" >> /etc/resolv.conf; fi; \
+    timeout -k 5s 120s apk add --no-cache --no-progress ca-certificates iproute2 iptables iptables-legacy; \
+    rm -rf /var/cache/apk/*
+ARG CSQTT_IPT4_MODE=nft
+ARG CSQTT_IPT6_MODE=nft
+RUN set -eu; \
+    if [ "$CSQTT_IPT4_MODE" = "legacy" ] && command -v xtables-legacy-multi >/dev/null 2>&1; then \
+        legacy_bin="$(command -v xtables-legacy-multi)"; \
+        for dir in /usr/sbin /sbin; do \
+            [ -e "$dir/iptables" ] || [ -L "$dir/iptables" ] || continue; \
+            for sfx in "" -save -restore; do ln -sf "$legacy_bin" "$dir/iptables${sfx}"; done; \
+        done; \
+    fi; \
+    if [ "$CSQTT_IPT6_MODE" = "legacy" ] && command -v xtables-legacy-multi >/dev/null 2>&1; then \
+        legacy_bin="$(command -v xtables-legacy-multi)"; \
+        for dir in /usr/sbin /sbin; do \
+            [ -e "$dir/ip6tables" ] || [ -L "$dir/ip6tables" ] || continue; \
+            for sfx in "" -save -restore; do ln -sf "$legacy_bin" "$dir/ip6tables${sfx}"; done; \
+        done; \
+    fi
 COPY csqtt @IMG_BIN@
 COPY network-up.sh @IMG_LIB@/network-up.sh
 COPY tun-recover.sh @IMG_LIB@/tun-recover.sh
 RUN chmod 0755 @IMG_BIN@ @IMG_LIB@/network-up.sh @IMG_LIB@/tun-recover.sh
+RUN set +e; timeout 2 @IMG_BIN@ --help >/dev/null 2>&1; code=$?; if [ "$code" -eq 126 ] || [ "$code" -eq 127 ] || { [ "$code" -ge 128 ] && [ "$code" -ne 143 ]; }; then echo "csqtt binary cannot run inside Alpine image (wrong libc or architecture)"; exit 1; fi; exit 0
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+    CMD /bin/sh -c '(ip link show "@IFACE@" >/dev/null 2>&1 && ip link set dev "@IFACE@" txqueuelen 1000 >/dev/null 2>&1) || true; ip link show "@IFACE@" >/dev/null 2>&1 && ss -H -lun "sport = :@PEER_PORT@" | grep -q . && ss -H -ltn "sport = :@WEB_PORT@" | grep -q .'
 ENTRYPOINT ["/bin/sh", "-ec", "@IMG_LIB@/network-up.sh; @IMG_LIB@/tun-recover.sh; exec @IMG_BIN@ \"$@\"", "--"]
 DOCKERFILE
-    sed -i "s#@IMG_BIN@#${CSQTT_IMAGE_BIN}#g; s#@IMG_LIB@#${CSQTT_IMAGE_LIB_DIR}#g" "$target"
+    sed -i "s#@IMG_BIN@#${CSQTT_IMAGE_BIN}#g; s#@IMG_LIB@#${CSQTT_IMAGE_LIB_DIR}#g; s#@IFACE@#${CSQTT_IFACE}#g; s#@PEER_PORT@#${PEER_PORT}#g; s#@WEB_PORT@#${WEB_PORT}#g" "$target"
 }
 
 docker_build_candidate_image() {
-    local image="$1" context_dir="$2" primary_log fallback_log
+    local image="$1" context_dir="$2" ipt4_mode ipt6_mode primary_log fallback_log rc=0
+    ipt4_mode="$(detect_iptables_backend iptables)"
+    ipt6_mode="$(detect_iptables_backend ip6tables)"
+    log_info "Docker netfilter backend: iptables=${ipt4_mode}, ip6tables=${ipt6_mode}"
+
     primary_log="$(mktemp)" || return 1
-    if timeout -k 15s "${DOCKER_BUILD_TIMEOUT_SECONDS}s" docker build --network host -t "$image" "$context_dir" >"$primary_log" 2>&1; then
+    if timeout -k 15s "${DOCKER_BUILD_TIMEOUT_SECONDS}s" docker build --network host \
+        --build-arg "CSQTT_IPT4_MODE=${ipt4_mode}" \
+        --build-arg "CSQTT_IPT6_MODE=${ipt6_mode}" \
+        -t "$image" "$context_dir" >"$primary_log" 2>&1; then
         cat "$primary_log" >>"$LOG_FILE"
         rm -f -- "$primary_log"
         return 0
+    else
+        rc=$?
     fi
     cat "$primary_log" >>"$LOG_FILE"
-    if ! grep -Eqi 'Temporary failure resolving|Could not resolve|Name or service not known|Connection timed out|Could not connect|Network is unreachable|Failed to fetch|apk|returned a non-zero code: 124' "$primary_log"; then
+    if [ "$rc" -ne 124 ] && ! grep -Eqi 'Temporary failure resolving|Could not resolve|Name or service not known|Connection timed out|Could not connect|Network is unreachable|Failed to fetch|lookup|i/o timeout|TLS handshake timeout|context deadline exceeded|apk|returned a non-zero code: 124' "$primary_log"; then
         rm -f -- "$primary_log"
         return 1
     fi
     rm -f -- "$primary_log"
-    log_warn "Docker build не получил DNS через сеть VPS; повтор с резервными DNS Яндекса"
-    fallback_log="$(mktemp)" || return 1
-    if timeout -k 15s "${DOCKER_BUILD_TIMEOUT_SECONDS}s" docker build --network default \
-        --build-arg CSQTT_BUILD_DNS_PRIMARY=77.88.8.8 \
-        --build-arg CSQTT_BUILD_DNS_SECONDARY=77.88.8.1 \
-        -t "$image" "$context_dir" >"$fallback_log" 2>&1; then
+
+    local net_mode
+    for net_mode in host default; do
+        log_warn "Docker build повтор (${net_mode}) с резервными DNS 77.88.8.8 / 1.1.1.1"
+        fallback_log="$(mktemp)" || return 1
+        if timeout -k 15s "${DOCKER_BUILD_TIMEOUT_SECONDS}s" docker build --network "$net_mode" \
+            --build-arg CSQTT_BUILD_DNS_PRIMARY=77.88.8.8 \
+            --build-arg CSQTT_BUILD_DNS_SECONDARY=1.1.1.1 \
+            --build-arg "CSQTT_IPT4_MODE=${ipt4_mode}" \
+            --build-arg "CSQTT_IPT6_MODE=${ipt6_mode}" \
+            -t "$image" "$context_dir" >"$fallback_log" 2>&1; then
+            cat "$fallback_log" >>"$LOG_FILE"
+            rm -f -- "$fallback_log"
+            log_info "Docker-образ собран через резервные DNS (${net_mode})"
+            return 0
+        fi
         cat "$fallback_log" >>"$LOG_FILE"
         rm -f -- "$fallback_log"
-        log_info "Docker-образ собран через резервные DNS Яндекса"
-        return 0
-    fi
-    cat "$fallback_log" >>"$LOG_FILE"
-    rm -f -- "$fallback_log"
+    done
     return 1
 }
 
@@ -2380,6 +2755,7 @@ prepare_docker_candidate() {
     [ -x "$source_binary" ] || \
         die "Docker-образ нельзя собрать без установленного бинарника csqtt" "$EXIT_PREFLIGHT_FAILED"
     ensure_tun_device
+    load_kernel_network_modules
     DOCKER_CONTEXT_DIR="$(mktemp -d /tmp/csqtt-docker.XXXXXX)" || \
         die "Не удалось создать Docker staging context" "$EXIT_PREFLIGHT_FAILED"
     context_dir="$DOCKER_CONTEXT_DIR"
@@ -2406,6 +2782,7 @@ setup_csqtt_docker() {
     prog 0.75 "Docker-образ..."
     [ -n "$CSQTT_DOCKER_CANDIDATE_IMAGE" ] || \
         die "Не найден проверенный Docker-кандидат" "$EXIT_PREFLIGHT_FAILED"
+    CSQTT_DOCKER_PREV_IMAGE_ID="$(docker image inspect --format '{{.Id}}' "$CSQTT_DOCKER_IMAGE" 2>/dev/null || true)"
     docker tag "$CSQTT_DOCKER_CANDIDATE_IMAGE" "$CSQTT_DOCKER_IMAGE" || \
         die "Не удалось активировать проверенный Docker-образ"
     install_docker_boot_prerequisite
@@ -2414,7 +2791,13 @@ setup_csqtt_docker() {
 
 probe_docker_runtime() {
     local image="${1:-$CSQTT_DOCKER_IMAGE}"
-    local probe_iface="cqtd$(( $$ % 100000 ))" probe_chain="CSQTT_D$(( $$ % 1000000 ))" output
+    local probe_iface="cqtd$(( $$ % 100000 ))" probe_chain="CSQTT_D$(( $$ % 1000000 ))"
+    local ipt4_mode ipt6_mode ipv6_enabled="0" output
+    ipt4_mode="$(detect_iptables_backend iptables)"
+    ipt6_mode="$(detect_iptables_backend ip6tables)"
+    [ "$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null || echo 1)" = "0" ] && ipv6_enabled="1"
+    # timeout 2 guards against a --help that starts the server instead of exiting; busybox timeout then
+    # kills it with SIGTERM and itself exits 143, so 143 means "binary executed and kept running", not a crash
     if ! output="$(docker run --rm \
         --network host \
         --cap-drop ALL \
@@ -2424,20 +2807,54 @@ probe_docker_runtime() {
         --security-opt seccomp=unconfined \
         --env "PROBE_IFACE=$probe_iface" \
         --env "PROBE_CHAIN=$probe_chain" \
+        --env "PROBE_BIN=$CSQTT_IMAGE_BIN" \
+        --env "PROBE_IPT4_MODE=$ipt4_mode" \
+        --env "PROBE_IPT6_MODE=$ipt6_mode" \
+        --env "PROBE_IPV6=$ipv6_enabled" \
         --entrypoint /bin/sh \
         "$image" -ec '
+set +e
+timeout 2 "$PROBE_BIN" --help </dev/null >/dev/null 2>&1
+bin_rc=$?
+set -e
+if [ "$bin_rc" -eq 126 ] || [ "$bin_rc" -eq 127 ] || { [ "$bin_rc" -ge 128 ] && [ "$bin_rc" -ne 143 ]; }; then
+    echo "csqtt binary is incompatible with Alpine/Docker runtime (exit=$bin_rc)" >&2
+    exit 42
+fi
+case "$(iptables --version 2>/dev/null || true)" in
+    *legacy*) c4_mode=legacy ;;
+    *) c4_mode=nft ;;
+esac
+if [ "$c4_mode" != "$PROBE_IPT4_MODE" ]; then
+    echo "iptables backend mismatch: container=$c4_mode host=$PROBE_IPT4_MODE" >&2
+    exit 43
+fi
+if [ "$PROBE_IPV6" = "1" ] && command -v ip6tables >/dev/null 2>&1; then
+    case "$(ip6tables --version 2>/dev/null || true)" in
+        *legacy*) c6_mode=legacy ;;
+        *) c6_mode=nft ;;
+    esac
+    if [ "$c6_mode" != "$PROBE_IPT6_MODE" ]; then
+        echo "ip6tables backend mismatch: container=$c6_mode host=$PROBE_IPT6_MODE" >&2
+        exit 43
+    fi
+fi
 ip tuntap add dev "$PROBE_IFACE" mode tun
 ip link del "$PROBE_IFACE"
 for table in filter nat mangle; do
     iptables -w 2 -t "$table" -N "$PROBE_CHAIN"
     iptables -w 2 -t "$table" -X "$PROBE_CHAIN"
 done
+if [ "$PROBE_IPV6" = "1" ] && command -v ip6tables >/dev/null 2>&1 && ip6tables -w 2 -S FORWARD >/dev/null 2>&1; then
+    ip6tables -w 2 -N "$PROBE_CHAIN"
+    ip6tables -w 2 -X "$PROBE_CHAIN"
+fi
 ' 2>&1)"; then
         printf '%s\n' "$output" >>"$LOG_FILE"
-        die "Docker не прошёл рабочую проверку TUN или netfilter"
+        die "Docker не прошёл рабочую проверку бинарника, TUN или netfilter"
     fi
     printf '%s\n' "$output" >>"$LOG_FILE"
-    log_info "Docker runtime проверен: TUN/netfilter"
+    log_info "Docker runtime проверен: binary/TUN/netfilter (${ipt4_mode}/${ipt6_mode})"
 }
 
 start_csqtt_docker() {
@@ -2446,6 +2863,22 @@ start_csqtt_docker() {
     remove_all_csqtt_docker_containers
     assert_peer_port_is_available
     remove_csqtt_tun_interface || die "Не удалось освободить TUN-интерфейс $CSQTT_IFACE перед запуском Docker"
+
+    mkdir -p "$CSQTT_RUNTIME_DIR"
+    chmod 0755 "$CSQTT_RUNTIME_DIR" 2>/dev/null || true
+    rm -f "$CSQTT_DOCKER_NETWORK_READY"
+    if [ -d /run/xtables.lock ]; then
+        rm -rf -- /run/xtables.lock
+    fi
+    touch /run/xtables.lock 2>/dev/null || true
+    chmod 600 /run/xtables.lock 2>/dev/null || true
+
+    local -a docker_log_args=()
+    case "$(docker info --format '{{.LoggingDriver}}' 2>/dev/null || true)" in
+        json-file|local)
+            docker_log_args=(--log-opt max-size=20m --log-opt max-file=3)
+            ;;
+    esac
 
     docker run -d \
         --name "$CSQTT_DOCKER_CONTAINER" \
@@ -2460,6 +2893,7 @@ start_csqtt_docker() {
         --security-opt seccomp=unconfined \
         --stop-timeout 5 \
         --ulimit nofile=65535:65535 \
+        "${docker_log_args[@]+"${docker_log_args[@]}"}" \
         --env-file "$CSQTT_ENV_FILE" \
         --env CSQTT_SERVICE_MANAGER=docker \
         --volume "$CSQTT_CONFIG_DIR:$CSQTT_IMAGE_CONFIG_DIR" \
@@ -2468,18 +2902,19 @@ start_csqtt_docker() {
         "$CSQTT_DOCKER_IMAGE" \
         --listen "0.0.0.0:${PEER_PORT}" \
         --web-port "$WEB_PORT" \
-        --config-dir "$CSQTT_IMAGE_CONFIG_DIR" "${CSQTT_INSTANCE_ARGS[@]}" >>"$LOG_FILE" 2>&1 || \
+        --config-dir "$CSQTT_IMAGE_CONFIG_DIR" "${CSQTT_INSTANCE_ARGS[@]+"${CSQTT_INSTANCE_ARGS[@]}"}" >>"$LOG_FILE" 2>&1 || \
         die "Не удалось создать Docker-контейнер CSQTT"
 
     local state running main_pid restarts candidate_pid=0 candidate_restarts=0 found=0
     local attempts=0
-    while [ "$attempts" -lt 48 ]; do
+    while [ "$attempts" -lt 80 ]; do
         attempts=$((attempts + 1))
         state="$(docker inspect --format '{{.State.Running}}|{{.State.Pid}}|{{.RestartCount}}' "$CSQTT_DOCKER_CONTAINER" 2>/dev/null || echo 'false|0|-1')"
         IFS='|' read -r running main_pid restarts <<< "$state"
         case "$main_pid" in ''|*[!0-9]*) main_pid=0 ;; esac
         case "$restarts" in ''|*[!0-9]*) restarts=-1 ;; esac
-        if [ "$running" = "true" ] && [ "$main_pid" -gt 1 ] && ip link show "$CSQTT_IFACE" >/dev/null 2>&1; then
+        if [ "$running" = "true" ] && [ "$main_pid" -gt 1 ] && \
+           [ -f "$CSQTT_DOCKER_NETWORK_READY" ] && ip link show "$CSQTT_IFACE" >/dev/null 2>&1; then
             candidate_pid="$main_pid"
             candidate_restarts="$restarts"
             found=1
@@ -2501,6 +2936,9 @@ start_csqtt_docker() {
         docker logs --tail 50 "$CSQTT_DOCKER_CONTAINER" 2>&1 | sed 's/^/   >> /' || true
         die "Docker CSQTT вошёл в crash-loop во время стабильной проверки"
     fi
+
+    ip link set dev "$CSQTT_IFACE" txqueuelen 1000 2>/dev/null || true
+    sysctl -w "net.ipv4.conf.${CSQTT_IFACE}.rp_filter=2" >/dev/null 2>&1 || true
 
     verify_configured_network
     verify_web_panel
@@ -2534,8 +2972,8 @@ setup_csqtt_service() {
 Description=CSQTT VPN Server
 After=network-online.target
 Wants=network-online.target
-StartLimitIntervalSec=60
-StartLimitBurst=3
+StartLimitIntervalSec=120
+StartLimitBurst=5
 
 [Service]
 Type=simple
@@ -2544,11 +2982,13 @@ Environment=CSQTT_SERVICE_MANAGER=systemd
 ExecStartPre=${CSQTT_LIB_DIR}/network-up.sh
 ExecStartPre=${CSQTT_LIB_DIR}/tun-recover.sh
 ExecStart=${CSQTT_BIN} --listen 0.0.0.0:${PEER_PORT} --web-port ${WEB_PORT} --config-dir ${CSQTT_CONFIG_DIR}${CSQTT_INSTANCE_ARGS[*]:+ ${CSQTT_INSTANCE_ARGS[*]}}
+ExecStartPost=${CSQTT_LIB_DIR}/tun-post.sh
 Restart=on-failure
 RestartSec=3
 KillMode=control-group
-TimeoutStartSec=30
+TimeoutStartSec=120
 TimeoutStopSec=5
+LimitNOFILE=65535
 Nice=-20
 
 [Install]
@@ -2649,6 +3089,9 @@ start_csqtt() {
         die "CSQTT вошёл в crash-loop или потерял TUN во время стабильной проверки"
     fi
 
+    ip link set dev "$CSQTT_IFACE" txqueuelen 1000 2>/dev/null || true
+    sysctl -w "net.ipv4.conf.${CSQTT_IFACE}.rp_filter=2" >/dev/null 2>&1 || true
+
     verify_configured_network
     verify_web_panel
     [ "$restarts" -eq 0 ] || log_warn "Во время старта csqtt перезапустился $restarts раз(а), затем стабилизировался"
@@ -2693,12 +3136,7 @@ do_uninstall() {
     fi
 
     remove_all_csqtt_docker_containers
-    if command -v docker >/dev/null 2>&1; then
-        # every tag of this instance's image, not only this version's (a 2.5.0 image stayed behind a 2.5.2 upgrade)
-        docker images --format '{{.Repository}}:{{.Tag}}' "$CSQTT_NAME" 2>/dev/null | while IFS= read -r image; do
-            timeout 5 docker image rm "$image" >/dev/null 2>&1 || true
-        done || true
-    fi
+    remove_csqtt_docker_images
 
     if command -v systemctl >/dev/null 2>&1; then
         systemctl disable --now "$CSQTT_LE_TIMER" >/dev/null 2>&1 || true
@@ -2735,20 +3173,28 @@ do_uninstall() {
 do_status() {
     echo "Статус CSQTT:"
     echo ""
+    local docker_present=0
     if command -v docker >/dev/null 2>&1 && docker inspect "$CSQTT_DOCKER_CONTAINER" >/dev/null 2>&1; then
+        docker_present=1
         if [ "$(docker inspect --format '{{.State.Running}}' "$CSQTT_DOCKER_CONTAINER" 2>/dev/null)" = "true" ]; then
             log_info "Docker-контейнер: АКТИВЕН"
         else
             log_warn "Docker-контейнер: НЕ АКТИВЕН"
         fi
     fi
-    if command -v systemctl >/dev/null 2>&1 && systemctl is-active "$CSQTT_UNIT" &>/dev/null; then
-        log_info "Сервис: АКТИВЕН"
-    else
+    if command -v systemctl >/dev/null 2>&1 && csqtt_systemd_unit_exists; then
+        if systemctl is-active --quiet "$CSQTT_UNIT" 2>/dev/null; then
+            log_info "Сервис: АКТИВЕН"
+        else
+            log_warn "Сервис: НЕ АКТИВЕН"
+        fi
+    elif [ "$docker_present" -eq 0 ]; then
         log_warn "Сервис: НЕ АКТИВЕН"
     fi
     if [ -f "$CSQTT_BIN" ]; then
         log_info "Бинарник: установлен"
+    elif [ "$docker_present" -eq 1 ]; then
+        log_info "Бинарник: в Docker-образе"
     else
         log_warn "Бинарник: НЕ найден"
     fi
@@ -2771,9 +3217,15 @@ main_install_csqtt_version() {
     fi
     if [ -n "$pid" ] && [ "$pid" != 0 ] && [ -e "/proc/$pid/exe" ]; then
         exe="/proc/$pid/exe"
-    elif [ -f /usr/local/bin/csqtt ] && { [ "$(systemctl show --value -p LoadState csqtt 2>/dev/null || true)" = loaded ] || \
-            { command -v docker >/dev/null 2>&1 && docker inspect csqtt >/dev/null 2>&1; }; }; then
+    elif [ "$(systemctl show --value -p LoadState csqtt 2>/dev/null || true)" = loaded ] && [ -f /usr/local/bin/csqtt ]; then
         exe=/usr/local/bin/csqtt
+    elif command -v docker >/dev/null 2>&1 && docker inspect csqtt >/dev/null 2>&1; then
+        local image
+        image="$(docker inspect --format '{{.Config.Image}}' csqtt 2>/dev/null || true)"
+        case "${image##*:}" in
+            [0-9]*) printf '%s\n' "${image##*:}"; return 0 ;;
+        esac
+        [ -f /usr/local/bin/csqtt ] && exe=/usr/local/bin/csqtt || return 0
     else
         return 0
     fi
@@ -2870,7 +3322,7 @@ inv_place() {
         grep -Eq "$text_pattern" <<<"$text" && unit_ok=1
     fi
     command -v docker >/dev/null 2>&1 && docker inspect "$ctr" >/dev/null 2>&1 && ctr_ok=1
-    if [ "$unit_ok" = 1 ] && systemctl is-active --quiet "$unit" 2>/dev/null; then
+    if [ "$unit_ok" = 1 ] && unit_live "$unit"; then
         runtime=systemd; state=running; name="$unit"
         pid="$(systemctl show --value -p MainPID "$unit" 2>/dev/null || true)"
     elif [ "$ctr_ok" = 1 ] && [ "$(docker inspect --format '{{.State.Running}}' "$ctr" 2>/dev/null || true)" = true ]; then
@@ -2912,7 +3364,7 @@ do_inventory() {
             exe="$(systemctl show --value -p ExecStart "$unit" 2>/dev/null | grep -oE 'path=[^ ;]+' | head -n1 | cut -d= -f2 || true)"
             ver="$( [ -n "$exe" ] && binary_version_label "$exe" || true)"
             inv_line server place=panel runtime=systemd \
-                "state=$(systemctl is-active --quiet "$unit" 2>/dev/null && echo running || echo stopped)" \
+                "state=$(unit_live "$unit" && echo running || echo stopped)" \
                 "version=${ver:-?}" "peer=${listen##*:}" web=? "name=$unit"
         done < <(systemctl list-unit-files 'swg-csqtt-*.service' --no-legend --plain 2>/dev/null | awk '{print $1}' || true)
     fi
@@ -2949,10 +3401,11 @@ do_inventory() {
         done < <(docker ps -a --filter status=exited --filter status=created --format '{{.Names}}' 2>/dev/null || true)
     fi
     # swg-panel's Docker node: its csqtt runs inside the swg-node container from /var/lib/swg-noded
-    for pid in $(grep -l -s -F '/var/lib/swg-noded/' /proc/[0-9]*/cmdline 2>/dev/null | cut -d/ -f3 | sort -un || true); do
+    for pid in $(grep -al -s -F '/var/lib/swg-noded/' /proc/[0-9]*/cmdline 2>/dev/null | cut -d/ -f3 | sort -un || true); do
         case "$(pid_args "$pid")" in *csqtt*--*) ;; *) continue ;; esac
         read -r peer web <<<"$(server_ports_in "$(pid_args "$pid")")"
-        inv_line server place=panel runtime=docker state=running "version=$(binary_version_label "/proc/$pid/exe" || true)" \
+        ver="$(binary_version_label "/proc/$pid/exe" || true)"
+        inv_line server place=panel runtime=docker state=running "version=${ver:-?}" \
             "peer=$peer" web=? "name=swg-node $(cat "/proc/$pid/comm" 2>/dev/null || echo csqtt)"
     done
     # the default ports, when something that is not a csqtt server holds them
@@ -3022,10 +3475,12 @@ handle_unexpected_error() {
     trap - ERR
     log_error "Неперехваченная ошибка deploy.sh (строка $line, exit=$status)"
     printf 'CSQTT_DEPLOY_ERROR|%s|Неперехваченная ошибка deploy.sh (строка %s, exit=%s)\n' "$DEPLOY_PHASE" "$line" "$status"
+    disarm_failed_docker_container
     cleanup_deploy_uploads
     case "$DEPLOY_PHASE" in
         validation) exit "$EXIT_INVALID_ARGUMENT" ;;
         preflight) exit "$EXIT_PREFLIGHT_FAILED" ;;
+        cutover|activation) exit "$EXIT_CUTOVER_FAILED" ;;
         *) exit "$status" ;;
     esac
 }
@@ -3063,7 +3518,11 @@ main() {
         purge|--purge|-p)
             DEPLOY_PHASE="validation"
             validate_port "CSQTT_PEER_PORT" "$PEER_PORT"
-            do_uninstall
+            if csqtt_instance_installed; then
+                do_uninstall
+            elif [ ! -e "$CSQTT_CONFIG_DIR" ]; then
+                die "Сервер ${CSQTT_NAME} и его конфигурация на этом VPS не найдены"
+            fi
             rm -rf -- "$CSQTT_CONFIG_DIR"
             log_info "Конфигурация, SQLite-база и сертификаты CSQTT удалены"
             echo "CSQTT_PURGE_OK"
