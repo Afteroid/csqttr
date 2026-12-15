@@ -177,6 +177,11 @@ class _RoutingScreenState extends State<RoutingScreen> {
     final prefix = type.key;
     final list = data['${prefix}White'] == true ? 'White' : 'Black';
     final count = _items(data['$prefix${list}List'] as String?).length;
+    if (type == _RuleType.domains &&
+        list == 'Black' &&
+        data['templates'] == true) {
+      return 'Шаблон: ${data['templateCount'] ?? 0} доменов';
+    }
     return 'Настроено $count ${type.unit}';
   }
 
@@ -510,14 +515,14 @@ class _RulesSurface extends StatelessWidget {
     final background = reduce
         ? colors.bottomSurface
         : Color.alphaBlend(
-            colors.bottomSurface.withValues(alpha: .79),
+            colors.bottomSurface.withValues(alpha: glassTintOpacity),
             Color.alphaBlend(Colors.black54, colors.background),
           );
     final animation = ModalRoute.of(context)?.animation;
     final blurredHeader = Glass(
       color: colors.bottomSurface,
       radius: 0,
-      sigma: 6,
+      sigma: 12,
       grouped: false,
       child: const SizedBox.expand(),
     );

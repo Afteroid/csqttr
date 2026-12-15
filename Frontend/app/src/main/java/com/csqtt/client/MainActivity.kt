@@ -142,7 +142,7 @@ class MainActivity : ComponentActivity() {
         val discardStaleUiState = UpdateLaunchGuard.consumeStaleSavedState(this)
         super.onCreate(if (discardStaleUiState) null else savedInstanceState)
 
-        if (BuildConfig.FLUTTER_PREVIEW && BuildConfig.DEBUG && intent?.action == Intent.ACTION_MAIN &&
+        if (BuildConfig.FLUTTER_UI && intent?.action == Intent.ACTION_MAIN &&
             !intent.getBooleanExtra("csqtt.native_ui", false)
         ) {
             startActivity(Intent().setClassName(this, "com.csqtt.client.FlutterPreviewActivity"))
@@ -249,7 +249,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun previewDestination(intent: Intent?): String? =
-        if (BuildConfig.FLUTTER_PREVIEW && BuildConfig.DEBUG && intent?.getBooleanExtra("csqtt.native_ui", false) == true) {
+        if (BuildConfig.FLUTTER_UI && intent?.getBooleanExtra("csqtt.native_ui", false) == true) {
             intent.getStringExtra("csqtt.native_destination")
         } else null
 

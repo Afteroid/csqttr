@@ -16,6 +16,12 @@ class CsqttApplication : Application() {
         // a tile or widget tap starts the process too, and the tile is refreshed only on request.
         TunnelManager.initObservers(this)
 
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            if (DomainTemplates.refresh(applicationContext)) {
+                TunnelManager.pushLocalRouting(applicationContext)
+            }
+        }
+
         val settingsStore = SettingsStore(this)
         CoroutineScope(SupervisorJob() + Dispatchers.Main).launch {
             try {

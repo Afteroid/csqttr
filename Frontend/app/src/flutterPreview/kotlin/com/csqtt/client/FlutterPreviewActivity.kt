@@ -1,5 +1,6 @@
 package com.csqtt.client
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -15,6 +16,10 @@ import com.csqtt.client.ui.v2.screens.connection.knownProfileEndpoints
 import com.csqtt.client.ui.v2.screens.connection.saveImportedLink
 import com.csqtt.client.ui.v2.screens.routing.parseDomainsFromText
 import com.csqtt.client.ui.v2.screens.routing.parseIpsFromText
+import com.csqtt.client.ui.v2.monitor.ResourceMonitor
+import com.csqtt.client.ui.v2.dialogs.measureSubnetRtt
+import kotlin.math.roundToInt
+import com.csqtt.client.ui.legacy.sanitizeSshPassword
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -26,6 +31,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -36,6 +43,10 @@ class FlutterPreviewActivity : FlutterActivity() {
     private val work = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val store by lazy { SettingsStore(applicationContext) }
     private var pendingStart: Intent? = null
+    private var subscriptionRefresh: Job? = null
+    private var notificationsRequested = false
+    private val deployStore by lazy { SettingsStore(applicationContext, deployScope = true) }
+    private var subscription: Pair<String, SubscriptionPreview>? = null
 
     @OptIn(ExperimentalMaterial3ExpressiveApi::class)
     private val shapes by lazy {
@@ -57,9 +68,24 @@ class FlutterPreviewActivity : FlutterActivity() {
         WifiDiscovery.acquire(this, this)
         WifiDiscovery.setForeground(true)
         ManlCaptchaWebViewManager.checkAndShowPendingCaptcha(this)
+        subscriptionRefresh = work.launch {
+            while (isActive) {
+                SubscriptionSync.refreshDue(store)
+                delay(30_000L)
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            if (!notificationsRequested) {
+                notificationsRequested = true
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 200)
+            }
+        }
     }
 
     override fun onStop() {
+        subscriptionRefresh?.cancel()
         MainActivity.activeActivities = (MainActivity.activeActivities - 1).coerceAtLeast(0)
         WifiDiscovery.release(this)
         WifiDiscovery.setForeground(MainActivity.isForeground)
@@ -131,7 +157,10 @@ class FlutterPreviewActivity : FlutterActivity() {
         "copyLogs" -> TunnelManager.logs.toLogExport(TunnelManager.stats.value)
         "profile" -> mapOf("name" to store.profileNames.first()[store.activeProfile.first()].orEmpty(),
             "host" to store.peer.first(), "port" to store.serverPeerPort.first(),
-            "workers" to store.workersPerHash.first(), "password" to store.connectionPasswordState.first().value)
+            "workers" to store.workersPerHash.first(),
+            "workersMax" to (store.readProfileConnectionSettings(store.activeProfile.first())
+                .subscriptionPower.takeIf { it in 10..100 } ?: CsqttConstants.Tunnel.MAX_WORKERS),
+            "password" to store.connectionPasswordState.first().value)
         "selectProfile" -> {
             require(!busy()) { "Остановите туннель перед сменой профиля" }
             val slot = requireNotNull(call.argument<Int>("slot"))
@@ -152,8 +181,39 @@ class FlutterPreviewActivity : FlutterActivity() {
         "routing" -> routing()
         "apps" -> installedApps()
         "server" -> {
-            val server = SettingsStore(applicationContext, deployScope = true).deploySettingsSnapshot.first()
+            val server = deployStore.deploySettingsSnapshot.first()
             mapOf("name" to server.serverName.ifBlank { server.ip }, "host" to server.ip)
+        }
+        "saveServer" -> saveServer(call)
+        "turn" -> mapOf(
+            "selected" to store.selectedTurnSubnet.first(),
+            "limit" to store.turnSubnetIpLimit.first(),
+            "subnets" to TurnSubnetRegistry.subnets.map {
+                mapOf("id" to it.id, "title" to it.title, "count" to it.count)
+            },
+        )
+        "turnPing" -> {
+            val ips = TurnSubnetRegistry.getIpsForSubnet(call.text("id"))
+            require(ips.isNotEmpty()) { "Неизвестная подсеть" }
+            withContext(Dispatchers.IO) { measureSubnetRtt(ips)?.roundToInt() }
+        }
+        "saveTurn" -> saveTurn(call)
+        "subscriptionPreview" -> previewSubscription(call.text("url"))
+        "subscriptionImport" -> importSubscription(call.text("url"))
+        "resource" -> resources()
+        "resourceControl" -> when (call.text("mode")) {
+            "start" -> ResourceMonitor.startMeasurement()
+            "stop" -> ResourceMonitor.stopMeasurement()
+            "reset" -> ResourceMonitor.resetMeasurement()
+            else -> throw IllegalArgumentException("Неизвестный режим замера")
+        }
+        "communityLink" -> {
+            val url = when (call.text("link")) {
+                "configs" -> "https://t.me/endlad_new"
+                "community" -> "https://t.me/wdttcommunity"
+                else -> throw IllegalArgumentException("Неизвестная ссылка")
+            }
+            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
         }
         "ruleCount" -> when (call.text("kind")) {
             "ip" -> parseIpsFromText(call.text("text")).size
@@ -167,6 +227,78 @@ class FlutterPreviewActivity : FlutterActivity() {
         })
         else -> throw IllegalArgumentException("Неизвестная команда")
     }.let { if (it == Unit) null else it }
+
+    private suspend fun saveServer(call: MethodCall) {
+        require(!DeployManager.isDeploying.value) { "Дождитесь окончания установки" }
+        val host = call.text("host").trim()
+        require(host.isNotBlank() && host.none(Char::isWhitespace)) { "Укажите адрес сервера" }
+        val port = call.text("port").ifBlank { "22" }.toIntOrNull()
+        require(port != null && port in 1..65535) { "Укажите SSH-порт от 1 до 65535" }
+        val profile = requireNotNull(deployStore.findFirstFreeDeployProfile()) { "Нет свободных профилей" }
+        val keys = call.argument<Boolean>("keys") == true
+        val privateKey = call.text("privateKey").trim()
+        require(!keys || privateKey.isNotEmpty()) { "Укажите приватный ключ SSH" }
+        val connection = deployStore.saveDeployProfileDraft(DeploySettingsSnapshot(
+            profile = profile,
+            ip = host,
+            serverName = call.text("name").trim().ifBlank { host },
+            sshLogin = call.text("login").trim().ifBlank { "root" },
+            sshPassword = sanitizeSshPassword(call.text("password")),
+            sshPort = port.toString(),
+            sshKeysMode = keys,
+        ), restoreConnection = true)
+        if (keys) deployStore.saveSshKeys(privateKey, call.text("passphrase"), "", forProfile = profile)
+        deployStore.saveActiveProfile(profile)
+        if (!busy() && connection != null) store.saveActiveProfile(connection)
+    }
+
+    private suspend fun saveTurn(call: MethodCall) {
+        val limit = call.text("limit")
+        require(limit in setOf("ALL", "1", "2", "4", "9"))
+        val selected = call.text("selected")
+        require(selected.isEmpty() || TurnSubnetRegistry.subnets.any {
+            it.id == selected && it.count >= (limit.toIntOrNull() ?: 0)
+        }) { "Выберите подсеть с нужным количеством IP" }
+        store.saveSelectedTurnSubnet(selected, ipLimit = limit)
+    }
+
+    private suspend fun previewSubscription(input: String): Map<String, Any> {
+        require(!busy()) { "Остановите туннель перед импортом подписки" }
+        val url = normalizeSubscriptionUrl(input)
+        subscription = null
+        return when (val result = SubscriptionImporter.fetch(url)) {
+            is SubscriptionFetchResult.Failure -> throw IllegalArgumentException(result.message)
+            is SubscriptionFetchResult.Success -> {
+                subscription = url to result.preview
+                mapOf("title" to result.preview.title, "nodes" to result.preview.nodes.map { it.name },
+                    "skipped" to result.preview.skipped)
+            }
+        }
+    }
+
+    private suspend fun importSubscription(input: String): String {
+        require(!busy()) { "Остановите туннель перед импортом подписки" }
+        val (url, preview) = requireNotNull(subscription?.takeIf { it.first == normalizeSubscriptionUrl(input) }) {
+            "Сначала загрузите подписку"
+        }
+        val result = SubscriptionImporter.importNodes(store, url, preview)
+        requireNotNull(result.firstProfile) { "Все узлы уже добавлены или нет свободных профилей" }
+        store.saveActiveProfile(result.firstProfile)
+        subscription = null
+        return result.message()
+    }
+
+    private fun resources(): Map<String, Any> {
+        val snapshot = ResourceMonitor.snapshot.value
+        val session = ResourceMonitor.session.value
+        return mapOf(
+            "cpu" to snapshot.cpuPercent.toDouble(), "ram" to snapshot.ramMb.toDouble(),
+            "rx" to snapshot.rxSpeedKbps.toDouble(), "tx" to snapshot.txSpeedKbps.toDouble(),
+            "workers" to snapshot.activeWorkers, "active" to session.isActive,
+            "elapsed" to session.elapsedSeconds, "peakCpu" to session.peakCpuPercent.toDouble(),
+            "peakRam" to session.peakRamMb.toDouble(), "bytes" to session.totalBytesTransferred,
+        )
+    }
 
     private suspend fun settings(): Map<String, Any?> {
         val names = store.profileNames.first()
@@ -270,6 +402,9 @@ class FlutterPreviewActivity : FlutterActivity() {
         "domainBlackList" to store.directDomainsBlack.first(),
         "domainWhiteList" to store.directDomainsWhite.first(),
         "templates" to store.templateDomainsEnabled.first(),
+        "templateCount" to withContext(Dispatchers.IO) {
+            DomainTemplates.read(applicationContext).lineSequence().count { it.isNotBlank() && !it.trimStart().startsWith('#') }
+        },
     )
 
     private suspend fun installedApps() = withContext(Dispatchers.IO) {

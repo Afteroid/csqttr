@@ -94,23 +94,22 @@ def android_core(abis):
 
 def android(args):
     android_core(args.abis)
-    options = [
-        f"-Pcsqtt.abis={','.join(args.abis)}",
+    platforms = dict(zip(ABIS, ("android-arm64", "android-arm", "android-x64")))
+    flutter_options = [
+        "build", "aar", "--no-profile",
+        "--debug" if args.variant == "debug" or args.test else "--no-debug",
+        "--release" if args.variant == "release" else "--no-release",
+        "--target-platform=" + ",".join(platforms[abi] for abi in args.abis),
     ]
+    if args.frame_timing:
+        flutter_options.append("--dart-define=CSQTT_FRAME_TIMING=true")
+    run("flutter", *flutter_options, cwd=FRONTEND / "flutter_ui")
+    options = [f"-Pcsqtt.abis={','.join(args.abis)}", "-Pcsqtt.flutterUi=true"]
     if args.flutter_preview:
-        platforms = dict(zip(ABIS, ("android-arm64", "android-arm", "android-x64")))
-        flutter_options = [
-            "build", "aar", "--debug", "--no-profile", "--no-release",
-            "--target-platform=" + ",".join(platforms[abi] for abi in args.abis),
-        ]
-        if args.frame_timing:
-            flutter_options.append("--dart-define=CSQTT_FRAME_TIMING=true")
-        run("flutter", *flutter_options, cwd=FRONTEND / "flutter_ui")
         options.extend([
-            "-Pcsqtt.flutterPreview=true",
             "-Pcsqtt.debugApplicationIdSuffix=.flutterdev",
             "-Pcsqtt.debugAppLabel=CSQTTR Flutter Preview",
-            "-Pcsqtt.debugVersionNameSuffix=-flutter",
+            "-Pcsqtt.debugVersionNameSuffix=",
         ])
     if args.preview:
         options.extend([

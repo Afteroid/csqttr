@@ -23,16 +23,17 @@ class V2DarkPaletteTest {
         assertEquals(UiDesignPresets.ORIGINAL_250, UiDesignPresets.normalize(null))
     }
 
-    @Test fun originalUsesClassicTokensInBothThemes() {
+    @Test fun focsqThemeProvidesTheLauncherColors() {
         val dark = v2DarkColorsForPalette(V2DarkPalette.ORIGINAL)
         assertEquals(BrandDarkColorScheme.background, dark.background)
         assertEquals(BrandDarkColorScheme.surface, dark.surface)
         assertEquals(BrandDarkColorScheme.primary, dark.accent)
         assertEquals(BrandDarkColorScheme.onSurface, dark.textPrimary)
         assertEquals(BrandDarkColorScheme.outlineVariant, dark.outline)
-        assertEquals(BrandLightColorScheme.background, V2ClassicLightColors.background)
-        assertEquals(BrandLightColorScheme.primary, V2ClassicLightColors.accent)
-        assertEquals(BrandLightColorScheme.primaryContainer, V2ClassicLightColors.hero)
+        assertEquals(Color(0xFFF2F2F2), V2LightColors.background)
+        assertEquals(Color(0xFF0A0A0A), V2FocsqDarkColors.background)
+        assertEquals(Color(0xFF5B9DF7), V2LightColors.accent)
+        assertEquals(V2LightColors.accent, V2FocsqDarkColors.accent)
     }
 
     @Test fun destructiveActionsAndLightTextRemainLegible() {
@@ -40,11 +41,11 @@ class V2DarkPaletteTest {
             val x = a.luminance(); val y = b.luminance()
             return (maxOf(x, y) + 0.05f) / (minOf(x, y) + 0.05f)
         }
-        for (colors in listOf(V2LightColors, V2ClassicLightColors, V2ClassicOriginalColors)) {
+        for (colors in listOf(V2LightColors, V2ClassicOriginalColors)) {
             assertTrue(contrast(colors.onDanger, colors.danger) >= 4.5f)
             assertTrue(contrast(colors.textPrimary, colors.surface) >= 4.5f)
             assertTrue(contrast(colors.error, colors.surface) >= 4.5f)
         }
-        assertTrue(contrast(V2LightColors.textMuted, V2LightColors.surface) >= 4.5f)
+        assertTrue(contrast(V2LightColors.textSecondary, V2LightColors.surface) >= 4.5f)
     }
 }

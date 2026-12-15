@@ -3,13 +3,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'palette.dart';
 
+const glassTintOpacity = .66;
+
 class Glass extends StatelessWidget {
   const Glass({
     super.key,
     required this.child,
     required this.color,
     this.radius = 32,
-    this.sigma = 6,
+    this.sigma = 11,
     this.grouped = true,
   });
 
@@ -27,7 +29,7 @@ class Glass extends StatelessWidget {
         MediaQuery.disableAnimationsOf(context) ||
         MediaQuery.highContrastOf(context);
     final content = Material(
-      color: reduceMotion ? color : color.withValues(alpha: 0.79),
+      color: reduceMotion ? color : color.withValues(alpha: glassTintOpacity),
       child: RepaintBoundary(child: child),
     );
     if (reduceMotion || sigma == 0) {
@@ -89,7 +91,7 @@ class GlassIconButton extends StatelessWidget {
       child: Glass(
         color: CsqttColors.of(context).bottomSurface,
         radius: 22,
-        sigma: blur ? 6 : 0,
+        sigma: blur ? 11 : 0,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: onTap,
@@ -113,7 +115,7 @@ Future<T?> glassDialog<T>(
       child: Glass(
         color: CsqttColors.of(context).surface,
         radius: 26,
-        sigma: 8,
+        sigma: 14,
         grouped: false,
         child: Padding(padding: const EdgeInsets.all(20), child: body(context)),
       ),

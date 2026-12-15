@@ -33,7 +33,8 @@ JDK, Android SDK/NDK и Rust для Windows-сборки устанавлива�
 
 ## Android
 
-Нужны JDK 21, Android SDK Platform 37 (`platforms;android-37.0`),
+Нужны Flutter 3.50.3 в `PATH`, JDK 21, Android SDK Platform 37 (`platforms;android-37.0`),
+Android SDK Platform 36 (`platforms;android-36`) для Flutter-модуля,
 Build Tools 36.0.0, NDK r28c (`ndk;28.2.13676358`), CMake 3.22.1 и `cargo-ndk`.
 Для 32-битного LuaJIT при сборке armeabi-v7a на Ubuntu x86_64 нужен `gcc-multilib`.
 

@@ -1113,18 +1113,6 @@ object TunnelManager {
             }
             if (params.templateDomains && !params.domainIsWhitelist) {
                 cmd.add("--template-domains")
-                val templateFile = java.io.File(context.filesDir, "domains.txt")
-                if (!templateFile.exists() || templateFile.length() == 0L) {
-                    runCatching {
-                        context.assets.open("domains.txt").use { input ->
-                            templateFile.outputStream().use { output -> input.copyTo(output) }
-                        }
-                    }
-                }
-                if (templateFile.exists() && templateFile.length() > 0L) {
-                    cmd.add("--domains-file")
-                    cmd.add(templateFile.absolutePath)
-                }
             }
             if (params.directDomains.isNotBlank()) {
                 val userFile = java.io.File(context.filesDir, "user.txt")
@@ -1154,6 +1142,7 @@ object TunnelManager {
         pb.redirectErrorStream(true)
         pb.environment()["LD_LIBRARY_PATH"] = context.applicationInfo.nativeLibraryDir
         pb.environment()["TMPDIR"] = context.cacheDir.absolutePath
+        DomainTemplates.file(context)?.let { pb.environment()["CSQTT_TEMPLATE_DOMAINS_FILE"] = it.absolutePath }
         pb.environment()[CsqttConstants.Tunnel.PROCESS_ENV_EVENTS] = "1"
         pb.environment()["RAYON_NUM_THREADS"] = "2"
         pb.environment()["CSQTT_TRAFFIC_DIAGNOSTICS"] = if (isLoggingEnabled) "1" else "0"

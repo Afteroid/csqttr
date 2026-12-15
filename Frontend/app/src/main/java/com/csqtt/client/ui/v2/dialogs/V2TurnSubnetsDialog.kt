@@ -381,7 +381,7 @@ fun V2TurnSubnetsDialog(
     }
 }
 
-private fun measureSubnetRtt(ips: List<String>): Double? {
+internal fun measureSubnetRtt(ips: List<String>): Double? {
     if (ips.isEmpty()) return null
     val first3 = ips.take(3)
     val last3 = ips.takeLast(3)
@@ -399,17 +399,17 @@ private fun measureSubnetRtt(ips: List<String>): Double? {
 
 private fun probeStunRtt(ip: String): Double? {
     return try {
-        val socket = DatagramSocket()
-        socket.soTimeout = 300
-        val req = byteArrayOf(0, 1, 0, 0, 0x21, 0x12, 0xa4.toByte(), 0x42) + ByteArray(12) { (0..255).random().toByte() }
-        val addr = InetAddress.getByName(ip)
-        val t0 = System.nanoTime()
-        socket.send(DatagramPacket(req, req.size, addr, 19302))
-        val resp = ByteArray(64)
-        socket.receive(DatagramPacket(resp, resp.size))
-        val t1 = System.nanoTime()
-        socket.close()
-        (t1 - t0) / 1_000_000.0
+        DatagramSocket().use { socket ->
+            socket.soTimeout = 300
+            val req = byteArrayOf(0, 1, 0, 0, 0x21, 0x12, 0xa4.toByte(), 0x42) + ByteArray(12) { (0..255).random().toByte() }
+            val addr = InetAddress.getByName(ip)
+            val t0 = System.nanoTime()
+            socket.send(DatagramPacket(req, req.size, addr, 19302))
+            val resp = ByteArray(64)
+            socket.receive(DatagramPacket(resp, resp.size))
+            val t1 = System.nanoTime()
+            (t1 - t0) / 1_000_000.0
+        }
     } catch (_: Exception) {
         null
     }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'components.dart';
 import 'glass.dart';
+import 'features.dart';
 import 'palette.dart';
 
 typedef ChangeSetting =
@@ -197,7 +198,12 @@ class SettingsScreen extends StatelessWidget {
                 ),
             ],
             if (data['participant'] != true)
-              _action('TURN подсети', 'Настроить', 'settings'),
+              _action(
+                'TURN подсети',
+                'Настроить',
+                'turn',
+                onTap: () => showTurnSettings(context),
+              ),
             _option(context, 'Отпечаток', 'fingerprint', const {
               'chrome': 'Chrome',
               'safari': 'Safari',
@@ -223,6 +229,12 @@ class SettingsScreen extends StatelessWidget {
             }, fallback: 'Светлая'),
             _action('Импорт и экспорт', 'Открыть', 'settings'),
             _action('О проекте', null, 'about'),
+            _action(
+              'Доп. ссылки',
+              null,
+              'links',
+              onTap: () => showCommunityLinks(context),
+            ),
             Padding(
               padding: const EdgeInsets.only(top: 32),
               child: Center(
@@ -268,9 +280,14 @@ class SettingsScreen extends StatelessWidget {
     ),
   );
 
-  Widget _action(String title, String? action, String destination) => _Row(
+  Widget _action(
+    String title,
+    String? action,
+    String destination, {
+    VoidCallback? onTap,
+  }) => _Row(
     title: title,
-    onTap: () => onNative(destination),
+    onTap: onTap ?? () => onNative(destination),
     trailing: Builder(
       builder: (context) => Row(
         mainAxisSize: MainAxisSize.min,

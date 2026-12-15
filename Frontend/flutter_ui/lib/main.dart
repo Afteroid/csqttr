@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import 'components.dart';
 import 'glass.dart';
+import 'features.dart';
 import 'logs.dart';
 import 'palette.dart';
 import 'settings.dart';
@@ -171,6 +172,7 @@ class Shell extends StatefulWidget {
 class _ShellState extends State<Shell> {
   PageTab selected = PageTab.connection;
   bool inSettings = false;
+  int serverRevision = 0;
   final addProfileAnchor = GlobalKey();
 
   Future<void> action(String name, [Data? data]) async {
@@ -201,7 +203,11 @@ class _ShellState extends State<Shell> {
       PageTab.connection => connection(settings),
       PageTab.logs => const LogScreen(),
       PageTab.routing => const RoutingScreen(),
-      PageTab.deploy => DeployScreen(onOpen: openServer),
+      PageTab.deploy => DeployScreen(
+        key: ValueKey(serverRevision),
+        onOpen: openServer,
+        onAdd: addServer,
+      ),
     };
     final brightness = Theme.of(context).brightness == Brightness.dark
         ? Brightness.light
@@ -268,6 +274,13 @@ class _ShellState extends State<Shell> {
   }
 
   void openServer() => unawaited(action('native', {'destination': 'deploy'}));
+
+  Future<void> addServer() async {
+    if (await showServerForm(context) == true && mounted) {
+      setState(() => serverRevision++);
+      await widget.refresh();
+    }
+  }
 
   Widget header(PageTab tab) {
     final colors = CsqttColors.of(context);
@@ -351,8 +364,7 @@ class _ShellState extends State<Shell> {
                   if (tab == PageTab.connection) ...[
                     GlassIconButton(
                       tooltip: 'Замер ресурсов',
-                      onTap: () =>
-                          action('native', {'destination': 'resources'}),
+                      onTap: () => showResourceMeasurement(context),
                       child: const Icon(Icons.speed, size: 22),
                     ),
                     Builder(
@@ -367,7 +379,7 @@ class _ShellState extends State<Shell> {
                   if (tab == PageTab.deploy)
                     GlassIconButton(
                       tooltip: 'Добавить сервер',
-                      onTap: openServer,
+                      onTap: addServer,
                       child: const CsqttIcon('plus', size: 22),
                     ),
                   GlassIconButton(
@@ -640,10 +652,13 @@ class _ShellState extends State<Shell> {
               for (final (key, icon, title, description) in data)
                 InkWell(
                   onTap: () => Navigator.pop(menu, key),
-                  child: SizedBox(
-                    height: 62,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 62),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 6,
+                      ),
                       child: Row(
                         spacing: 14,
                         children: [
@@ -653,6 +668,7 @@ class _ShellState extends State<Shell> {
                           ),
                           Expanded(
                             child: Column(
+                              mainAxisSize: MainAxisSize.min,
                               mainAxisAlignment: MainAxisAlignment.center,
                               crossAxisAlignment: CrossAxisAlignment.start,
                               spacing: 2,
@@ -661,12 +677,14 @@ class _ShellState extends State<Shell> {
                                   title,
                                   style: v2Label.copyWith(
                                     fontWeight: FontWeight.w800,
+                                    height: 1.15,
                                   ),
                                 ),
                                 Text(
                                   description,
                                   style: TextStyle(
                                     fontSize: 12,
+                                    height: 1.25,
                                     color: CsqttColors.of(menu).textSecondary,
                                   ),
                                 ),
@@ -689,7 +707,10 @@ class _ShellState extends State<Shell> {
     } else if (choice == 'clipboard') {
       final link = await Clipboard.getData(Clipboard.kTextPlain);
       if (mounted) await action('importProfile', {'link': link?.text ?? ''});
-    } else if (choice != null) {
+    } else if (choice == 'subscription') {
+      if (await showSubscription(context) == true && mounted)
+        await widget.refresh();
+    } else if (choice == 'qr') {
       await action('native', {'destination': choice});
     }
   }
@@ -699,60 +720,10 @@ class _ShellState extends State<Shell> {
         ? <Object?, Object?>{'port': 46000, 'workers': 10}
         : await fetch('profile');
     if (!mounted) return;
-    final values = <Object?, Object?>{...defaults, 'add': add};
-    await glassDialog<void>(
-      context,
-      (dialog) => SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 9,
-          children: [
-            Text(
-              add ? 'Новый профиль' : 'Редактирование профиля',
-              style: const TextStyle(fontSize: 20),
-            ),
-            for (final field in const [
-              'name',
-              'host',
-              'port',
-              'password',
-              'workers',
-            ])
-              TextFormField(
-                initialValue: values[field]?.toString() ?? '',
-                decoration: InputDecoration(
-                  labelText: const {
-                    'name': 'Название',
-                    'host': 'Адрес сервера',
-                    'port': 'PEER-порт',
-                    'password': 'Пароль подключения',
-                    'workers': 'Потоки',
-                  }[field],
-                ),
-                obscureText: field == 'password',
-                keyboardType: field == 'port' || field == 'workers'
-                    ? TextInputType.number
-                    : TextInputType.text,
-                onChanged: (value) => values[field] = value,
-              ),
-            FilledButton(
-              onPressed: () {
-                Navigator.pop(dialog);
-                unawaited(
-                  action('saveProfile', {
-                    for (final entry in values.entries)
-                      entry.key: entry.key == 'add'
-                          ? entry.value
-                          : entry.value.toString(),
-                  }),
-                );
-              },
-              child: const Text('Сохранить'),
-            ),
-          ],
-        ),
-      ),
-    );
+    if (await showConnectionForm(context, defaults, add: add) == true &&
+        mounted) {
+      await widget.refresh();
+    }
   }
 
   Widget settingsScreen() => ValueListenableBuilder<Data>(
@@ -821,8 +792,9 @@ class _Flower extends CustomPainter {
 }
 
 class DeployScreen extends StatefulWidget {
-  const DeployScreen({super.key, required this.onOpen});
+  const DeployScreen({super.key, required this.onOpen, required this.onAdd});
   final VoidCallback onOpen;
+  final VoidCallback onAdd;
   @override
   State<DeployScreen> createState() => _DeployScreenState();
 }
@@ -906,7 +878,7 @@ class _DeployScreenState extends State<DeployScreen> {
                 height: 54,
                 radius: 14,
                 color: colors.accent,
-                onTap: widget.onOpen,
+                onTap: widget.onAdd,
                 padding: const EdgeInsets.symmetric(horizontal: 26),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,

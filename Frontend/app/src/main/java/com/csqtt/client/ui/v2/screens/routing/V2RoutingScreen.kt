@@ -94,7 +94,7 @@ fun V2RoutingScreen(
 
     val templateDomains = remember {
         val text = runCatching {
-            context.assets.open("domains.txt").bufferedReader().use { it.readText() }
+            com.csqtt.client.DomainTemplates.read(context)
         }.getOrNull().orEmpty()
         parseDomainsFromText(text)
     }

@@ -116,8 +116,8 @@ fun CsqttV2Root(
         var showVersionSheet by rememberSaveable { mutableStateOf(false) }
         var showResourceSheet by rememberSaveable { mutableStateOf(false) }
         var floatingHudEnabled by rememberSaveable { mutableStateOf(false) }
-        val version = remember { "V ${BuildConfig.VERSION_NAME.removePrefix("v")}" }
-        val currentVersion = remember { "v${BuildConfig.VERSION_NAME.removePrefix("v")}" }
+        val version = remember { "V ${BuildConfig.VERSION_NAME.removePrefix("v").substringBefore("-")}" }
+        val currentVersion = remember { "v${BuildConfig.VERSION_NAME.removePrefix("v").substringBefore("-")}" }
         val selectedTab = remember(tabs, selectedTabName) {
             tabs.firstOrNull { it.name == selectedTabName } ?: tabs.first()
         }
@@ -131,8 +131,7 @@ fun CsqttV2Root(
                 "routing" -> selectedTabName = V2Tab.Routing.name
                 "settings" -> overlay = OVERLAY_SETTINGS
                 "about" -> overlay = OVERLAY_ABOUT
-                "resources" -> showResourceSheet = true
-                "qr", "subscription" -> return@LaunchedEffect
+                "qr" -> return@LaunchedEffect
                 "vk" -> Unit
                 else -> return@LaunchedEffect
             }
@@ -303,7 +302,7 @@ fun CsqttV2Root(
                                             onSettings = { overlay = OVERLAY_SETTINGS },
                                             onVersionClick = { showVersionSheet = true },
                                             onOpenResourceMonitor = { showResourceSheet = true },
-                                            previewProfileAction = previewDestination?.takeIf { it == "qr" || it == "subscription" },
+                                            previewProfileAction = previewDestination?.takeIf { it == "qr" },
                                             onPreviewProfileActionOpened = onPreviewDestinationOpened,
                                             profilePickerRequest = profilePickerRequest,
                                             onInvalidConfiguration = {

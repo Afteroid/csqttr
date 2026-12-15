@@ -6,7 +6,9 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  final nativeDestinations = <Object?>[];
   setUp(() {
+    nativeDestinations.clear();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(android, (call) async {
           switch (call.method) {
@@ -22,6 +24,19 @@ void main() {
                 'transport': 'tcp_tls',
                 'gooby': true,
               };
+            case 'native':
+              nativeDestinations.add(call.arguments);
+              return null;
+            case 'turn':
+              return {
+                'selected': '',
+                'limit': 'ALL',
+                'subnets': [
+                  {'id': 'test', 'title': 'Тестовая подсеть', 'count': 9},
+                ],
+              };
+            case 'resource':
+              return {'active': false};
             case 'routing':
               return {'ipBlackList': '192.0.2.1,192.0.2.2'};
             default:
@@ -101,5 +116,68 @@ void main() {
     expect(find.text('Капча'), findsNothing);
     expect(find.text('Авто API'), findsNothing);
     expect(find.text('Ручной'), findsNothing);
+  });
+  testWidgets('opens TURN settings and community links inside Flutter', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const CsqttApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Настройки'));
+    await tester.pumpAndSettle();
+
+    Future<void> open(String title) async {
+      final label = find.text(title);
+      await tester.scrollUntilVisible(
+        label,
+        160,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(label);
+      await tester.pumpAndSettle();
+      await tester.tap(label);
+      await tester.pumpAndSettle();
+    }
+
+    await open('TURN подсети');
+    expect(find.text('Тестовая подсеть'), findsOneWidget);
+    expect(find.text('Проверить пинг'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    await open('Доп. ссылки');
+    expect(find.text('Бесплатные конфиги'), findsOneWidget);
+    expect(find.text('WDTT & CSQTT community'), findsOneWidget);
+    expect(nativeDestinations, isEmpty);
+  });
+
+  testWidgets('opens resource measurement and profile forms inside Flutter', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const CsqttApp());
+    await tester.pumpAndSettle();
+    expect(find.text('V 3.0.0'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Замер ресурсов'));
+    await tester.pumpAndSettle();
+    expect(find.text('Начать замер'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Добавить профиль'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('По подписке'));
+    await tester.pumpAndSettle();
+    expect(find.text('Импорт подписки'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Добавить профиль'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Вручную'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextFormField, 'IP или домен'), findsOneWidget);
+    expect(find.widgetWithText(TextFormField, 'Порт'), findsOneWidget);
+    expect(find.byType(Slider), findsOneWidget);
+    expect(nativeDestinations, isEmpty);
   });
 }

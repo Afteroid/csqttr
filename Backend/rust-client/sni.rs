@@ -267,20 +267,38 @@ pub static TEMPLATE_DOMAINS_SET: LazyLock<HashSet<&'static str>> = LazyLock::new
     set
 });
 
+static DOWNLOADED_TEMPLATE: LazyLock<arc_swap::ArcSwapOption<HashSet<String>>> =
+    LazyLock::new(arc_swap::ArcSwapOption::empty);
+
+pub fn reload_template_domains() {
+    let Some(path) = std::env::var_os("CSQTT_TEMPLATE_DOMAINS_FILE") else {
+        return;
+    };
+    let Ok(input) = std::fs::read_to_string(path) else {
+        return;
+    };
+    let domains = input
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(str::to_ascii_lowercase)
+        .collect::<HashSet<_>>();
+    if !domains.is_empty() {
+        DOWNLOADED_TEMPLATE.store(Some(std::sync::Arc::new(domains)));
+    }
+}
+
 pub fn is_template_domain(sni: &str) -> bool {
     let host = sni.trim_end_matches('.').to_ascii_lowercase();
-    if TEMPLATE_DOMAINS_SET.contains(host.as_str()) {
-        return true;
-    }
-    let mut cursor = 0;
-    while let Some(pos) = host[cursor..].find('.') {
-        let sub = &host[cursor + pos + 1..];
-        if TEMPLATE_DOMAINS_SET.contains(sub) {
-            return true;
-        }
-        cursor += pos + 1;
-    }
-    false
+    let downloaded = DOWNLOADED_TEMPLATE.load();
+    let contains = |domain| match downloaded.as_ref() {
+        Some(domains) => domains.contains(domain),
+        None => TEMPLATE_DOMAINS_SET.contains(domain),
+    };
+    contains(host.as_str())
+        || host
+            .match_indices('.')
+            .any(|(index, _)| contains(&host[index + 1..]))
 }
 
 pub fn is_domain_in_list(sni: &str, direct_domains: &[String]) -> bool {

@@ -21,8 +21,6 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.csqtt.client.BrandDarkColorScheme
-import com.csqtt.client.BrandLightColorScheme
 
 private fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -31,13 +29,7 @@ private fun Context.findActivity(): Activity? = when (this) {
 }
 
 private fun v2ColorScheme(colors: V2Colors, dark: Boolean) =
-    if (colors == V2ClassicOriginalColors || colors == V2ClassicLightColors) {
-        (if (dark) BrandDarkColorScheme else BrandLightColorScheme).copy(
-            error = colors.error,
-            onError = colors.onDanger,
-            surfaceTint = Color.Transparent,
-        )
-    } else if (dark) {
+    if (dark) {
         darkColorScheme(
             primary = colors.accent,
             onPrimary = colors.onAccent,
@@ -97,14 +89,10 @@ private fun v2ColorScheme(colors: V2Colors, dark: Boolean) =
 @Composable
 fun CsqttV2Theme(
     darkTheme: Boolean = false,
-    themePalette: String? = null,
     uiScalePercent: Int = 100,
     content: @Composable () -> Unit,
 ) {
-    val colors = if (darkTheme && themePalette == null) V2GreenDarkColors
-        else if (darkTheme) v2DarkColorsForPalette(themePalette)
-        else if (themePalette in setOf(V2DarkPalette.ORIGINAL, V2DarkPalette.SOFT)) V2ClassicLightColors
-        else V2LightColors
+    val colors = if (darkTheme) V2FocsqDarkColors else V2LightColors
     val colorScheme = remember(darkTheme, colors) { v2ColorScheme(colors, darkTheme) }
     val view = LocalView.current
     val activity = view.context.findActivity()
@@ -156,7 +144,7 @@ fun CsqttV2Theme(
  */
 @Composable
 fun CsqttV2Colors(darkTheme: Boolean, content: @Composable () -> Unit) {
-    val colors = if (darkTheme) V2ClassicOriginalColors else V2ClassicLightColors
+    val colors = if (darkTheme) V2FocsqDarkColors else V2LightColors
     val colorScheme = remember(darkTheme, colors) { v2ColorScheme(colors, darkTheme) }
     CompositionLocalProvider(LocalV2Colors provides colors) {
         MaterialTheme(

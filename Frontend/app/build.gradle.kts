@@ -42,7 +42,7 @@ val releaseSigningProblems = mutableListOf<String>().apply {
 }
 val releaseSigningReady = releaseSigningProblems.isEmpty()
 
-val flutterPreview = providers.gradleProperty("csqtt.flutterPreview").orNull == "true"
+val flutterUi = providers.gradleProperty("csqtt.flutterUi").orNull == "true"
 
 val supportedAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64")
 val selectedAbis = providers.gradleProperty("csqtt.abis").orNull
@@ -71,12 +71,12 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        buildConfigField("boolean", "FLUTTER_PREVIEW", flutterPreview.toString())
+        buildConfigField("boolean", "FLUTTER_UI", flutterUi.toString())
         applicationId = "csqttr.quic.amurcanov"
         minSdk = 26
         targetSdk = 37
         versionCode = 250
-        versionName = "2.5.3"
+        versionName = "3.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -176,9 +176,13 @@ android {
     }
 
     sourceSets {
-        if (flutterPreview) {
+        if (flutterUi) {
             getByName("debug") {
                 manifest.srcFile("src/flutterPreview/AndroidManifest.xml")
+                kotlin.directories.add("src/flutterPreview/kotlin")
+            }
+            getByName("release") {
+                manifest.srcFile("src/flutter/AndroidManifest.xml")
                 kotlin.directories.add("src/flutterPreview/kotlin")
             }
         }
@@ -205,8 +209,9 @@ tasks.configureEach {
 }
 
 dependencies {
-    if (flutterPreview) {
+    if (flutterUi) {
         debugImplementation("com.csqtt.client.flutter_ui:flutter_debug:1.0")
+        releaseImplementation("com.csqtt.client.flutter_ui:flutter_release:1.0")
     }
     implementation("androidx.core:core-ktx:1.19.0")
     implementation(platform("androidx.compose:compose-bom:2026.08.00"))

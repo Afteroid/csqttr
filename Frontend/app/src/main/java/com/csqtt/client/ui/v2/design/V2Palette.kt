@@ -18,10 +18,10 @@ object V2Palette {
     // --- Ink (dark brand surfaces) ---
 
     /** Dark pill background under GitHub / IP labels and hero-card chips. */
-    val InkDark: Color = Color(0xFF183219)
+    val InkDark: Color = Color(0xFF1C1C1C)
 
     /** Gear-flower badge behind the version text. */
-    val InkDarkBadge: Color = Color(0xFF183219)
+    val InkDarkBadge: Color = Color(0xFF1C1C1C)
 
     /** Text/icons on ink surfaces. */
     val OnInkDark: Color = Color.White

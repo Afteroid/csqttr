@@ -77,7 +77,7 @@ class FrostButton extends StatelessWidget {
     child: Glass(
       color: color ?? CsqttColors.of(context).field,
       radius: radius,
-      sigma: blur ? 6 : 0,
+      sigma: blur ? 11 : 0,
       child: InkWell(
         onTap: onTap,
         splashFactory: NoSplash.splashFactory,
@@ -237,8 +237,13 @@ Future<T?> frostMenu<T>(
               color: CsqttColors.of(context).bottomSurface,
               radius: 20,
               grouped: false,
-              sigma: 8,
-              child: child,
+              sigma: 14,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: overlay.size.height - top - safe.bottom,
+                ),
+                child: SingleChildScrollView(child: child),
+              ),
             ),
           ),
         ),

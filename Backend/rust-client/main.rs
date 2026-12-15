@@ -180,6 +180,7 @@ fn main() {
         }
     }));
     let arguments = Arguments::parse_from(normalized_arguments());
+    crate::sni::reload_template_domains();
     let runtime = match build_runtime(runtime_worker_threads(
         arguments.workers,
         arguments.runtime_threads,
@@ -901,6 +902,7 @@ fn start_control_input(
                             );
                         }
                     } else if let Some(payload) = line.strip_prefix("UPDATE_DOMAINS|") {
+                        crate::sni::reload_template_domains();
                         dispatcher.update_domain_routing(payload);
                     }
                 }
