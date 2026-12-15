@@ -238,6 +238,7 @@ Future<T?> frostMenu<T>(
               radius: 20,
               grouped: false,
               sigma: 14,
+              pauseBlurDuringTransition: true,
               child: ConstrainedBox(
                 constraints: BoxConstraints(
                   maxHeight: overlay.size.height - top - safe.bottom,

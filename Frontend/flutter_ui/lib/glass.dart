@@ -13,6 +13,7 @@ class Glass extends StatelessWidget {
     this.radius = 32,
     this.sigma = 11,
     this.grouped = true,
+    this.pauseBlurDuringTransition = false,
   });
 
   final Widget child;
@@ -20,6 +21,7 @@ class Glass extends StatelessWidget {
   final double radius;
   final double sigma;
   final bool grouped;
+  final bool pauseBlurDuringTransition;
 
   static final _filters = <double, ui.ImageFilter>{};
 
@@ -42,11 +44,21 @@ class Glass extends StatelessWidget {
       sigma,
       () => ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
     );
-    return ClipRRect(
+    Widget surface(Widget child, {required bool blur}) => ClipRRect(
       borderRadius: BorderRadius.circular(radius),
       child: grouped
-          ? BackdropFilter.grouped(filter: filter, child: content)
-          : BackdropFilter(filter: filter, child: content),
+          ? BackdropFilter.grouped(filter: filter, enabled: blur, child: child)
+          : BackdropFilter(filter: filter, enabled: blur, child: child),
+    );
+
+    final animation = pauseBlurDuringTransition
+        ? ModalRoute.of(context)?.animation
+        : null;
+    if (animation == null) return surface(content, blur: true);
+    return AnimatedBuilder(
+      animation: animation,
+      child: content,
+      builder: (context, child) => surface(child!, blur: animation.isCompleted),
     );
   }
 }
@@ -117,6 +129,7 @@ Future<T?> glassDialog<T>(
         radius: 26,
         sigma: 14,
         grouped: false,
+        pauseBlurDuringTransition: true,
         child: Padding(padding: const EdgeInsets.all(20), child: body(context)),
       ),
     ),

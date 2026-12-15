@@ -72,6 +72,7 @@ Future<T?> _sheet<T>(BuildContext context, String title, Widget body) =>
             radius: 24,
             grouped: false,
             sigma: 14,
+            pauseBlurDuringTransition: true,
             child: BackdropGroup(
               child: SafeArea(
                 top: false,
