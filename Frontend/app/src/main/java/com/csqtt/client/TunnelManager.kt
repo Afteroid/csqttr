@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
 import android.util.Base64
+import android.view.ViewGroup
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -171,6 +172,12 @@ object TunnelManager {
     private var currentCaptchaSolveMethod = "auto" 
     @Volatile
     private var lastAppliedDns: String? = null
+    
+    // MAX TURN bridge
+    @Volatile
+    private var maxTurnBridge: MaxTurnBridge? = null
+    @Volatile
+    private var maxTurnContainer: ViewGroup? = null
 
     @Volatile
     var isLoggingEnabled = true
@@ -1029,14 +1036,15 @@ object TunnelManager {
             .take(CsqttConstants.Tunnel.MAX_VK_HASHES)
 
         val workspaceProvider = params.vkAuthMode == CsqttConstants.VkAuth.MODE_WORKSPACE
-        val jsHashMode = !workspaceProvider && params.vkHashMode == CsqttConstants.VkAutoHash.MODE_AUTO_JS
-        val jsAuthMode = !workspaceProvider && params.vkAuthMode == CsqttConstants.VkAuth.MODE_AUTO_JS
-        val effectiveAuthMode = if (workspaceProvider || jsAuthMode && !jsHashMode) {
+        val maxProvider = params.vkAuthMode == CsqttConstants.VkAuth.MODE_MAX
+        val jsHashMode = !workspaceProvider && !maxProvider && params.vkHashMode == CsqttConstants.VkAutoHash.MODE_AUTO_JS
+        val jsAuthMode = !workspaceProvider && !maxProvider && params.vkAuthMode == CsqttConstants.VkAuth.MODE_AUTO_JS
+        val effectiveAuthMode = if (workspaceProvider || maxProvider || (jsAuthMode && !jsHashMode)) {
             CsqttConstants.VkAuth.MODE_CALLS
         } else {
             params.vkAuthMode
         }
-        if (hashList.isEmpty() && !jsHashMode && !workspaceProvider) {
+        if (hashList.isEmpty() && !jsHashMode && !workspaceProvider && !maxProvider) {
             failStartLocked("hash_error", "Ошибка: Хеш не указан")
             return
         }
@@ -1065,6 +1073,15 @@ object TunnelManager {
         )
         if (workspaceProvider) {
             cmd.addAll(listOf("-provider", "vk_workspace"))
+        } else if (maxProvider) {
+            // MAX mode: use max-turn.json file from WebView bridge
+            val maxTurnFile = File(context.filesDir, "csqtt/max-turn.json")
+            if (!maxTurnFile.exists()) {
+                failStartLocked("max_error", "Ошибка: max-turn.json не найден. Сначала привяжите MAX в настройках.")
+                return
+            }
+            cmd.add("-max-turn-file")
+            cmd.add(maxTurnFile.absolutePath)
         } else if (hashList.isNotEmpty()) {
             cmd.add("-vk")
             cmd.add(hashList.joinToString(","))
@@ -1204,6 +1221,11 @@ object TunnelManager {
         resetWorkerRecoveryState()
         startLogReader(identity)
         scheduleStartupDiagnostic(identity)
+        
+        // Start MAX TURN bridge if MAX mode is enabled
+        if (params.vkAuthMode == CsqttConstants.VkAuth.MODE_MAX) {
+            startMaxTurnBridge(context, identity)
+        }
         config.value
             ?.trim()
             ?.takeIf { it.startsWith("TUNCONF:") }
@@ -1821,6 +1843,7 @@ object TunnelManager {
         activeSettingsStore = null
         lastAppliedDns = null
         ManlCaptchaWebViewManager.cancelCaptcha()
+        stopMaxTurnBridge()
     }
 
     fun reloadVpn() {
@@ -2102,6 +2125,40 @@ object TunnelManager {
     private fun Throwable.readableMessage(): String {
         val text = message ?: localizedMessage
         return if (text.isNullOrBlank()) this::class.java.simpleName else "${this::class.java.simpleName}: $text"
+    }
+
+    private fun startMaxTurnBridge(context: Context, identity: ProcessIdentity) {
+        activeScope.launch(Dispatchers.Main) {
+            // Create a container for the hidden WebView
+            val container = ViewGroup(context).apply {
+                layoutParams = ViewGroup.LayoutParams(1, 1)
+            }
+            maxTurnContainer = container
+            
+            // Add to the current activity's decor view if possible
+            val activity = activeContext()?.let { ctx ->
+                if (ctx is androidx.appcompat.app.AppCompatActivity) ctx
+                else null
+            }
+            activity?.window?.decorView?.let { decorView ->
+                (decorView as ViewGroup).addView(container)
+            }
+            
+            // Start the bridge
+            maxTurnBridge = MaxTurnBridge(context)
+            maxTurnBridge?.start(container)
+        }
+    }
+
+    private fun stopMaxTurnBridge() {
+        activeScope.launch(Dispatchers.Main) {
+            maxTurnBridge?.stop()
+            maxTurnBridge = null
+            maxTurnContainer?.let { container ->
+                (container.parent as? ViewGroup)?.removeView(container)
+            }
+            maxTurnContainer = null
+        }
     }
 }
 

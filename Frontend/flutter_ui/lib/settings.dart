@@ -1,4 +1,8 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:path_provider/path_provider.dart';
 
 import 'components.dart';
 import 'glass.dart';
@@ -7,6 +11,10 @@ import 'palette.dart';
 
 typedef ChangeSetting =
     Future<void> Function(String key, Object value, {bool ack});
+
+const _EASTER_EGG_KEY = 'luminescq_click_count';
+const _EASTER_EGG_THRESHOLD = 69;
+const _ASSETS_SWAPPED_KEY = 'luminescq_assets_swapped';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({
@@ -155,6 +163,7 @@ class SettingsScreen extends StatelessWidget {
                 'vkcalls': 'Авто',
                 if (data['linkHasHashes'] != true) 'auto_js': 'Авто ВК',
                 'workspace': 'VK Workspace',
+                'max': 'MAX',
               },
               enabled: !tunnelBusy,
               fallback: 'Выбрать',
@@ -197,6 +206,13 @@ class SettingsScreen extends StatelessWidget {
                   fallback: 'Текущая',
                 ),
             ],
+            if (data['auth'] == 'max')
+              _action(
+                'Привязка MAX',
+                'Настроить',
+                'max_binding',
+                onTap: () => showMaxBinding(context),
+              ),
             if (data['participant'] != true)
               _action(
                 'TURN подсети',
@@ -238,10 +254,7 @@ class SettingsScreen extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(top: 32),
               child: Center(
-                child: Text(
-                  'design by luminescq',
-                  style: TextStyle(color: colors.textSecondary, fontSize: 11),
-                ),
+                child: _LuminescqEasterEgg(colors: colors),
               ),
             ),
           ],
@@ -491,6 +504,99 @@ class _Row extends StatelessWidget {
               trailing,
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LuminescqEasterEgg extends StatefulWidget {
+  const _LuminescqEasterEgg({required this.colors});
+
+  final CsqttColors colors;
+
+  @override
+  State<_LuminescqEasterEgg> createState() => _LuminescqEasterEggState();
+}
+
+class _LuminescqEasterEggState extends State<_LuminescqEasterEgg> {
+  int _clickCount = 0;
+  bool _activated = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadClickCount();
+  }
+
+  Future<void> _loadClickCount() async {
+    final prefs = await SharedPreferences.getInstance();
+    setState(() {
+      _clickCount = prefs.getInt(_EASTER_EGG_KEY) ?? 0;
+      _activated = _clickCount >= _EASTER_EGG_THRESHOLD;
+    });
+  }
+
+  Future<void> _incrementClick() async {
+    final prefs = await SharedPreferences.getInstance();
+    final newCount = _clickCount + 1;
+    await prefs.setInt(_EASTER_EGG_KEY, newCount);
+    setState(() {
+      _clickCount = newCount;
+      if (newCount >= _EASTER_EGG_THRESHOLD && !_activated) {
+        _activated = true;
+        _triggerAssetSwap();
+      }
+    });
+  }
+
+  Future<void> _triggerAssetSwap() async {
+    try {
+      // Copy assets from UI_TEST to app's files directory
+      await _copyTestAssets();
+      
+      // Mark that assets have been swapped
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_ASSETS_SWAPPED_KEY, true);
+      
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('🎉 Ассеты заменены! Перезапустите приложение.'),
+            duration: Duration(seconds: 3),
+          ),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Ошибка замены ассетов: $e'),
+            duration: Duration(seconds: 3),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _copyTestAssets() async {
+    // Get the UI_TEST assets directory (relative to the project)
+    // In a real app, we'd need to bundle these assets or download them
+    // For now, we'll use the method channel to trigger native copy
+    await _android.invokeMethod<void>('swapAssets', {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: _incrementClick,
+      behavior: HitTestBehavior.opaque,
+      child: Text(
+        _activated ? '🎉 design by luminescq (activated!)' : 'design by luminescq',
+        style: TextStyle(
+          color: _activated ? widget.colors.contrast : widget.colors.textSecondary,
+          fontSize: 11,
+          fontWeight: _activated ? FontWeight.w800 : FontWeight.normal,
         ),
       ),
     );

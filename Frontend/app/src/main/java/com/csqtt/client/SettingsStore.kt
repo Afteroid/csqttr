@@ -2144,6 +2144,7 @@ private val DEPLOY_LAST_INSPECTION_PANEL = booleanPreferencesKey("deploy_last_in
                 CsqttConstants.VkAuth.MODE_CAPTCHA -> CsqttConstants.VkAuth.MODE_CAPTCHA
                 CsqttConstants.VkAuth.MODE_AUTO_JS -> CsqttConstants.VkAuth.MODE_AUTO_JS
                 CsqttConstants.VkAuth.MODE_WORKSPACE -> CsqttConstants.VkAuth.MODE_WORKSPACE
+                CsqttConstants.VkAuth.MODE_MAX -> CsqttConstants.VkAuth.MODE_MAX
                 else -> CsqttConstants.VkAuth.MODE_CALLS
             }
             prefs[getProfileKey(VK_AUTH_MODE, profile)] = normalized
@@ -2232,6 +2233,13 @@ private val DEPLOY_LAST_INSPECTION_PANEL = booleanPreferencesKey("deploy_last_in
                 allIps.joinToString(",")
             }
             prefs[getProfileKey(TURN_SUBNET_IP_LIMIT, profile)] = limit
+            prefs[getProfileKey(CUSTOM_TURN_IPS, profile)] = ips
+        }
+    }
+
+    suspend fun saveCustomTurnIps(ips: String, forProfile: Int? = null) {
+        dataStore.edit { prefs ->
+            val profile = forProfile ?: prefs[ACTIVE_PROFILE] ?: 0
             prefs[getProfileKey(CUSTOM_TURN_IPS, profile)] = ips
         }
     }

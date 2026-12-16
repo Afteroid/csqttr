@@ -89,6 +89,9 @@ struct Arguments {
     turn: String,
     #[arg(long = "custom-turn-ips", default_value = "")]
     custom_turn_ips: String,
+    /// Path to max-turn.json file with TURN credentials from MAX page.
+    #[arg(long = "max-turn-file", default_value = "")]
+    max_turn_file: String,
     #[arg(long, default_value = "")]
     port: String,
     #[arg(long, default_value = "127.0.0.1:9000")]
@@ -255,8 +258,9 @@ async fn run(arguments: Arguments) -> Result<i32> {
         return Ok(EXIT_NORMAL);
     }
     let js_hash_mode = !workspace && arguments.vk_hash_mode == "auto_js";
+    let max_mode = !workspace && arguments.vk_auth_mode == "max";
     let mut vk_auth_mode = arguments.vk_auth_mode.clone();
-    let js_auth_mode = if workspace {
+    let js_auth_mode = if workspace || max_mode {
         false
     } else if vk_auth_mode == "auto_js" && !js_hash_mode {
         crate::log_error!(
@@ -270,8 +274,11 @@ async fn run(arguments: Arguments) -> Result<i32> {
     if arguments.peer.is_empty() {
         bail!("[КЛИЕНТ] Нужен -peer");
     }
-    if !workspace && !js_hash_mode && arguments.vk.is_empty() {
+    if !workspace && !js_hash_mode && !max_mode && arguments.vk.is_empty() {
         bail!("[КЛИЕНТ] Для vk_calls нужны хеши VK (--vk)");
+    }
+    if max_mode && arguments.max_turn_file.is_empty() {
+        bail!("[КЛИЕНТ] Для режима MAX нужен --max-turn-file");
     }
     let password = std::env::var("CSQTT_PASSWORD").unwrap_or_default();
     if password.is_empty() {
@@ -335,6 +342,8 @@ async fn run(arguments: Arguments) -> Result<i32> {
         js_calls = Some(started.active);
         js_credential_broker = Some(started.credential_broker);
         hashes
+    } else if max_mode {
+        String::new() // No hashes needed for MAX mode
     } else {
         arguments.vk.clone()
     };
@@ -342,7 +351,7 @@ async fn run(arguments: Arguments) -> Result<i32> {
         .into_iter()
         .take(MAX_VK_HASHES)
         .collect();
-    if hashes.is_empty() {
+    if hashes.is_empty() && !max_mode {
         bail!("[КЛИЕНТ] Нет хешей VK");
     }
     let workers = if arguments.exact_workers {
@@ -458,6 +467,7 @@ async fn run(arguments: Arguments) -> Result<i32> {
         password: Arc::from(password.as_str()),
         workers: params_workers,
         configured_workers: workers,
+        max_turn_file: (!arguments.max_turn_file.is_empty()).then(|| Arc::from(arguments.max_turn_file.as_str())),
     });
     print_configuration(
         &arguments,

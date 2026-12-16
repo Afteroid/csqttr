@@ -198,6 +198,12 @@ class FlutterPreviewActivity : FlutterActivity() {
             withContext(Dispatchers.IO) { measureSubnetRtt(ips)?.roundToInt() }
         }
         "saveTurn" -> saveTurn(call)
+        "saveCustomTurnIps" -> saveCustomTurnIps(call)
+        "swapAssets" -> swapAssets(call)
+        "maxBinding" -> maxBinding()
+        "maxBind" -> maxBind()
+        "maxSaveBinding" -> maxSaveBinding(call)
+        "maxUnbind" -> maxUnbind()
         "subscriptionPreview" -> previewSubscription(call.text("url"))
         "subscriptionImport" -> importSubscription(call.text("url"))
         "resource" -> resources()
@@ -260,6 +266,94 @@ class FlutterPreviewActivity : FlutterActivity() {
             it.id == selected && it.count >= (limit.toIntOrNull() ?: 0)
         }) { "Выберите подсеть с нужным количеством IP" }
         store.saveSelectedTurnSubnet(selected, ipLimit = limit)
+    }
+
+    private suspend fun saveCustomTurnIps(call: MethodCall) {
+        val ips = call.text("ips").trim()
+        require(!busy()) { "Остановите туннель перед изменением настроек" }
+        store.saveCustomTurnIps(ips)
+    }
+
+    private suspend fun swapAssets(call: MethodCall) {
+        require(!busy()) { "Остановите туннель перед заменой ассетов" }
+        // Copy assets from UI_TEST to app's files directory
+        withContext(Dispatchers.IO) {
+            try {
+                val sourceDir = File("/home/endlad/Рабочий стол/PROJECT/UI_TEST/Frontend/flutter_ui/assets")
+                val destDir = File(filesDir, "flutter_assets")
+                if (sourceDir.exists() && sourceDir.isDirectory) {
+                    copyDirectory(sourceDir, destDir)
+                    // Also save a marker file
+                    File(filesDir, "assets_swapped.marker").writeText(System.currentTimeMillis().toString())
+                }
+            } catch (e: Exception) {
+                throw IllegalArgumentException("Failed to swap assets: ${e.message}")
+            }
+        }
+    }
+
+    private fun copyDirectory(source: File, dest: File) {
+        if (!dest.exists()) dest.mkdirs()
+        source.listFiles()?.forEach { file ->
+            val destFile = File(dest, file.name)
+            if (file.isDirectory) {
+                copyDirectory(file, destFile)
+            } else {
+                file.copyTo(destFile, overwrite = true)
+            }
+        }
+    }
+
+    private suspend fun maxBinding(): Map<String, Any?> {
+        val bindingFile = File(filesDir, "csqtt/max-binding.json")
+        if (bindingFile.exists()) {
+            try {
+                val json = JSONObject(bindingFile.readText())
+                val groupUrl = json.optString("group_url", "")
+                if (groupUrl.isNotBlank()) {
+                    return mapOf("groupUrl" to groupUrl)
+                }
+            } catch (_: Exception) {}
+        }
+        return mapOf("groupUrl" to null as String?)
+    }
+
+    private suspend fun maxBind(): String {
+        require(!busy()) { "Остановите туннель перед привязкой MAX" }
+        // Use tots-client --max_connect to open Chromium and pick a group
+        withContext(Dispatchers.IO) {
+            try {
+                val binaryPath = context.applicationInfo.nativeLibraryDir + "/libclient.so"
+                val bindingFile = File(filesDir, "csqtt/max-binding.json")
+                bindingFile.parentFile?.mkdirs()
+                val pb = ProcessBuilder(binaryPath, "--max_connect", "--max-binding", bindingFile.absolutePath)
+                pb.directory(context.filesDir)
+                pb.redirectErrorStream(true)
+                pb.environment()["LD_LIBRARY_PATH"] = context.applicationInfo.nativeLibraryDir
+                val process = pb.start()
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                process.waitFor()
+                val trimmed = output.trim()
+                if (trimmed.isEmpty()) throw IllegalArgumentException("Группа не выбрана")
+                return trimmed
+            } catch (e: Exception) {
+                throw IllegalArgumentException("Не удалось привязать MAX: ${e.message}")
+            }
+        }
+    }
+
+    private suspend fun maxSaveBinding(call: MethodCall) {
+        val groupUrl = call.text("groupUrl").trim()
+        require(groupUrl.isNotBlank()) { "Пустой URL группы" }
+        require(groupUrl.startsWith("https://web.max.ru/-")) { "Неверный формат URL группы" }
+        val bindingFile = File(filesDir, "csqtt/max-binding.json")
+        bindingFile.parentFile?.mkdirs()
+        bindingFile.writeText(JSONObject().put("group_url", groupUrl).put("group_id", groupUrl.removePrefix("https://web.max.ru/")).toString())
+    }
+
+    private suspend fun maxUnbind() {
+        val bindingFile = File(filesDir, "csqtt/max-binding.json")
+        if (bindingFile.exists()) bindingFile.delete()
     }
 
     private suspend fun previewSubscription(input: String): Map<String, Any> {
@@ -330,6 +424,8 @@ class FlutterPreviewActivity : FlutterActivity() {
             "gooby" to store.goobyEnabled.first(),
             "strategy" to store.goobyStrategy.first(),
             "pauseWifi" to store.autoPauseOnWifi.first(),
+            "customTurnIps" to store.customTurnIps.first(),
+            "assetsSwapped" to File(filesDir, "assets_swapped.marker").exists(),
         ) + shapes
     }
 
@@ -348,7 +444,7 @@ class FlutterPreviewActivity : FlutterActivity() {
             "auth" -> {
                 require(!busy()) { "Остановите туннель перед сменой режима" }
                 require(mode() in setOf(CsqttConstants.VkAuth.MODE_CALLS,
-                    CsqttConstants.VkAuth.MODE_AUTO_JS, CsqttConstants.VkAuth.MODE_WORKSPACE))
+                    CsqttConstants.VkAuth.MODE_AUTO_JS, CsqttConstants.VkAuth.MODE_WORKSPACE, CsqttConstants.VkAuth.MODE_MAX))
                 if (mode() == CsqttConstants.VkAuth.MODE_AUTO_JS) {
                     require(!store.csqttLinkMode.first() ||
                         parseCsqttLink(store.csqttLink.first())?.hashes.isNullOrEmpty()

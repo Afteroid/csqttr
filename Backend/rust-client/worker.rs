@@ -116,6 +116,7 @@ pub struct RuntimeParams {
     pub password: Arc<str>,
     pub workers: Arc<AtomicUsize>,
     pub configured_workers: usize,
+    pub max_turn_file: Option<Arc<str>>,
 }
 
 pub struct GroupContext {
@@ -239,24 +240,36 @@ impl Drop for ConfigFlightGuard {
 
 pub async fn run_groups(context: Arc<GroupContext>) {
     let hash_count = context.params.hashes.len();
-    if hash_count == 0 {
+    let is_max_mode = context.params.max_turn_file.is_some();
+    
+    if hash_count == 0 && !is_max_mode {
         return;
     }
-    let availability: Vec<_> = (0..hash_count)
-        .map(|_| Arc::new(HashAvailability::new(&context.cancel)))
-        .collect();
-    let mut credentials_by_hash: Vec<Vec<Arc<GroupCredentials>>> =
-        (0..hash_count).map(|_| Vec::new()).collect();
+    
+    let availability: Vec<_> = if is_max_mode {
+        vec![Arc::new(HashAvailability::new(&context.cancel))]
+    } else {
+        (0..hash_count)
+            .map(|_| Arc::new(HashAvailability::new(&context.cancel)))
+            .collect()
+    };
+    
+    let mut credentials_by_hash: Vec<Vec<Arc<GroupCredentials>>> = if is_max_mode {
+        vec![Vec::new()]
+    } else {
+        (0..hash_count).map(|_| Vec::new()).collect()
+    };
     let mut next_credential_id = 1usize;
 
     let mut get_group_credentials = |group_index: usize| -> Arc<GroupCredentials> {
-        let hash_index = group_hash_index(group_index, hash_count);
-        let group_index_for_hash = group_index / hash_count;
+        let hash_index = if is_max_mode { 0 } else { group_hash_index(group_index, hash_count) };
+        let group_index_for_hash = group_index / hash_count.max(1);
         let cohort_index = credential_cohort_index(group_index_for_hash);
         while credentials_by_hash[hash_index].len() <= cohort_index {
+            let hash = if is_max_mode { String::new() } else { context.params.hashes[hash_index].clone() };
             credentials_by_hash[hash_index].push(Arc::new(GroupCredentials {
                 credential_id: next_credential_id,
-                hash: context.params.hashes[hash_index].clone(),
+                hash,
                 context: context.clone(),
                 state: tokio::sync::Mutex::new(CredentialCache::default()),
                 fetch_gate: tokio::sync::Mutex::new(()),
@@ -590,6 +603,16 @@ impl GroupCredentials {
         if let Some(lease) = self.state.lock().await.reserve() {
             return Some(lease);
         }
+        
+        // Check if we're in MAX mode (no hash, but max_turn_file is set)
+        let is_max_mode = self.hash.is_empty() && self.context.params.max_turn_file.is_some();
+        
+        if is_max_mode {
+            // For MAX mode, read credentials from max-turn-file
+            let max_turn_file = self.context.params.max_turn_file.as_ref().unwrap().as_ref();
+            return self.read_max_turn_credentials(max_turn_file).await;
+        }
+        
         let credential_stream_id = credential_stream_id(self.credential_id);
         let _fetch = tokio::select! {
             _ = self.context.cancel.cancelled() => return None,
@@ -635,7 +658,7 @@ impl GroupCredentials {
                     );
                     tokio::select! {
                         _ = self.context.cancel.cancelled() => return None,
-                        _ = self.availability.cancel.cancelled() => return None,
+                        _ = self.availability.cancel.cancelped() => return None,
                         _ = tokio::time::sleep(delay) => {}
                     }
                     return None;
@@ -681,6 +704,102 @@ impl GroupCredentials {
                 None
             }
         }
+    }
+
+    async fn read_max_turn_credentials(&self, max_turn_file: &str) -> Option<CredentialLease> {
+        use std::fs;
+        use serde_json::Value;
+        
+        // Read and parse max-turn.json
+        let content = match fs::read_to_string(max_turn_file) {
+            Ok(c) => c,
+            Err(e) => {
+                crate::log_error!("[MAX] Failed to read max-turn.json: {e}");
+                return None;
+            }
+        };
+        
+        let value: Value = match serde_json::from_str(&content) {
+            Ok(v) => v,
+            Err(e) => {
+                crate::log_error!("[MAX] Failed to parse max-turn.json: {e}");
+                return None;
+            }
+        };
+        
+        // Check if assignments exist and are valid
+        let assignments = match value.get("assignments").and_then(|a| a.as_array()) {
+            Some(arr) if !arr.is_empty() => arr,
+            _ => {
+                crate::log_error!("[MAX] No valid assignments in max-turn.json");
+                return None;
+            }
+        };
+        
+        // Use the first assignment (most recent)
+        let assignment = &assignments[0];
+        
+        let username = match assignment.get("username").and_then(|u| u.as_str()) {
+            Some(u) if !u.is_empty() => u.to_string(),
+            _ => {
+                crate::log_error!("[MAX] No username in assignment");
+                return None;
+            }
+        };
+        
+        let password = match assignment.get("password").and_then(|p| p.as_str()) {
+            Some(p) if !p.is_empty() => p.to_string(),
+            _ => {
+                crate::log_error!("[MAX] No password in assignment");
+                return None;
+            }
+        };
+        
+        let urls = match assignment.get("urls").and_then(|u| u.as_array()) {
+            Some(arr) => arr.iter()
+                .filter_map(|u| u.as_str().map(|s| s.to_string()))
+                .filter(|u| crate::turn_endpoint::is_supported_turn_uri(u))
+                .collect::<Vec<_>>(),
+            None => Vec::new(),
+        };
+        
+        if urls.is_empty() {
+            crate::log_error!("[MAX] No valid TURN URLs in assignment");
+            return None;
+        }
+        
+        // Check expiration
+        if let Some(expires_at) = assignment.get("expires_at").and_then(|e| e.as_i64()) {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs() as i64;
+            if expires_at <= now {
+                crate::log_error!("[MAX] TURN credentials expired");
+                return None;
+            }
+        }
+        
+        let creds = TurnCredentials {
+            username: Arc::from(username),
+            password: Arc::from(password),
+            server_addresses: urls.into_iter().map(Arc::from).collect::<Vec<_>>().into(),
+        };
+        
+        crate::log_error!(
+            "[КРЕД #{}] MAX TURN: {} адресов",
+            self.credential_id,
+            creds.server_addresses.len()
+        );
+        
+        let mut state = self.state.lock().await;
+        if !state.store(creds) {
+            crate::log_error!("[MAX] Failed to store credentials");
+            return None;
+        }
+        drop(state);
+        
+        self.state.lock().await.reserve()
     }
 
     async fn invalidate(&self, lease: &CredentialLease) {

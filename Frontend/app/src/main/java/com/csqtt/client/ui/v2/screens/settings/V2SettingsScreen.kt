@@ -1,5 +1,6 @@
 package com.csqtt.client.ui.v2.screens.settings
 
+import com.csqtt.client.ui.v2.dialogs.MaxBindingDialog
 import com.csqtt.client.ui.v2.dialogs.V2AutoVkRiskDialog
 import com.csqtt.client.ui.v2.dialogs.V2ExtraWorkersInfoDialog
 import com.csqtt.client.ui.v2.dialogs.V2ImportExportDialog
@@ -11,6 +12,8 @@ import com.csqtt.client.ui.v2.dialogs.V2WorkModeInfoDialog
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
+import android.content.SharedPreferences
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -24,6 +27,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -66,8 +71,11 @@ import com.csqtt.client.ui.v2.design.V2BodyFamily
 import com.csqtt.client.ui.v2.design.V2Sizes
 import com.csqtt.client.ui.v2.design.V2Spacing
 import com.csqtt.client.ui.v2.design.V2Theme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 private val fingerprintLabels = listOf(
     "chrome" to "Chrome",
@@ -140,6 +148,7 @@ fun V2SettingsScreen(
     var showAutoPauseInfoDialog by rememberSaveable { mutableStateOf(false) }
     var showExtraWorkersInfoDialog by rememberSaveable { mutableStateOf(false) }
     var showTurnSubnetsDialog by rememberSaveable { mutableStateOf(false) }
+    var showMaxBindingDialog by rememberSaveable { mutableStateOf(false) }
     var showAutoJsRiskDialog by remember { mutableStateOf(false) }
     var showTcpTransportRiskDialog by remember { mutableStateOf(false) }
     var pendingAutoJsSelection by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -167,13 +176,14 @@ fun V2SettingsScreen(
     val vkTokenActive = savedVkAccessToken?.isNotBlank() == true
 
     val workModeOptions = if (participantMode && linkHashes.isNotEmpty()) {
-        listOf("Авто", "VK Workspace")
+        listOf("Авто", "VK Workspace", "MAX")
     } else {
-        listOf("Авто", "Авто ВК", "VK Workspace")
+        listOf("Авто", "Авто ВК", "VK Workspace", "MAX")
     }
 
     fun workModeKey(label: String): String = when (label) {
         "VK Workspace" -> CsqttConstants.VkAuth.MODE_WORKSPACE
+        "MAX" -> CsqttConstants.VkAuth.MODE_MAX
         "Авто" -> CsqttConstants.VkAuth.MODE_CALLS
         "Авто ВК" -> CsqttConstants.VkAuth.MODE_AUTO_JS
         else -> CsqttConstants.VkAuth.MODE_CALLS
@@ -181,6 +191,7 @@ fun V2SettingsScreen(
 
     fun workModeLabel(mode: String): String = when (mode) {
         CsqttConstants.VkAuth.MODE_WORKSPACE -> "VK Workspace"
+        CsqttConstants.VkAuth.MODE_MAX -> "MAX"
         CsqttConstants.VkAuth.MODE_CALLS -> "Авто"
         CsqttConstants.VkAuth.MODE_AUTO_JS -> "Авто ВК"
         else -> "Выбрать"
@@ -231,7 +242,7 @@ fun V2SettingsScreen(
     }
 
     LaunchedEffect(initialized, participantMode, linkHashes, linkTokenActive, vkAuthMode, savedHashMode) {
-        if (!initialized || !participantMode || vkAuthMode == CsqttConstants.VkAuth.MODE_WORKSPACE) return@LaunchedEffect
+        if (!initialized || !participantMode || vkAuthMode == CsqttConstants.VkAuth.MODE_WORKSPACE || vkAuthMode == CsqttConstants.VkAuth.MODE_MAX) return@LaunchedEffect
         when {
             linkHashes.isNotEmpty() && vkAuthMode == CsqttConstants.VkAuth.MODE_AUTO_JS ->
                 applyWorkMode(CsqttConstants.VkAuth.MODE_CALLS)
@@ -411,6 +422,14 @@ fun V2SettingsScreen(
                 }
             }
 
+            if (effectiveVkAuthMode == CsqttConstants.VkAuth.MODE_MAX) {
+                V2ActionSetting(
+                    title = "Привязка MAX",
+                    action = "Настроить",
+                    onAction = { showMaxBindingDialog = true },
+                )
+            }
+
             if (!participantMode) {
                 V2ActionSetting(
                     title = "TURN подсети",
@@ -484,15 +503,7 @@ fun V2SettingsScreen(
 
             Spacer(modifier = Modifier.height(V2Spacing.Xl))
 
-            Text(
-                text = "design by luminescq",
-                style = MaterialTheme.typography.bodySmall.copy(fontFamily = V2AccentFamily),
-                color = colors.textMuted,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = V2Spacing.Sm),
-            )
+            LuminescqEasterEgg(colors = colors)
         }
     }
 
@@ -543,6 +554,9 @@ fun V2SettingsScreen(
             onSelectIpLimit = { limit -> scope.launch { settingsStore.saveTurnSubnetIpLimit(limit) } },
             onDismiss = { showTurnSubnetsDialog = false },
         )
+    }
+    if (showMaxBindingDialog) {
+        MaxBindingDialog(onDismiss = { showMaxBindingDialog = false })
     }
     if (showTurnTransportGeneralDialog) {
         V2TurnTransportInfoDialog(mode = null, onDismiss = { showTurnTransportGeneralDialog = false })
@@ -596,4 +610,79 @@ private fun V2SettingsSection(title: String) {
         color = V2Theme.colors.textMuted,
         modifier = Modifier.padding(start = 4.dp, top = V2Spacing.Xs),
     )
+}
+
+private const val EASTER_EGG_KEY = "luminescq_click_count"
+private const val EASTER_EGG_THRESHOLD = 69
+
+@Composable
+fun LuminescqEasterEgg(colors: androidx.compose.ui.graphics.Color) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var clickCount by rememberSaveable { mutableStateOf(0) }
+    var activated by rememberSaveable { mutableStateOf(false) }
+    var initialized by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        if (!initialized) {
+            val prefs: SharedPreferences = context.getSharedPreferences("csqtt_easter_egg", Context.MODE_PRIVATE)
+            clickCount = prefs.getInt(EASTER_EGG_KEY, 0)
+            activated = clickCount >= EASTER_EGG_THRESHOLD
+            initialized = true
+        }
+    }
+
+    val text = if (activated) "🎉 design by luminescq (activated!)" else "design by luminescq"
+    val textColor = if (activated) colors.copy(alpha = 1f) else colors.copy(alpha = 0.6f)
+    val fontWeight = if (activated) FontWeight.ExtraBold else FontWeight.Normal
+
+    androidx.compose.foundation.layout.Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall.copy(fontFamily = V2AccentFamily),
+        color = textColor,
+        textAlign = TextAlign.Center,
+        fontWeight = fontWeight,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = V2Spacing.Sm)
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onTap = {
+                        clickCount++
+                        val prefs: SharedPreferences = context.getSharedPreferences("csqtt_easter_egg", Context.MODE_PRIVATE)
+                        prefs.edit().putInt(EASTER_EGG_KEY, clickCount).apply()
+                        if (clickCount >= EASTER_EGG_THRESHOLD && !activated) {
+                            activated = true
+                            scope.launch { swapAssets(context) }
+                            context.showRaisedToast("🎉 Ассеты заменены! Перезапустите приложение.", Toast.LENGTH_LONG)
+                        }
+                    }
+                )
+            }
+    )
+}
+
+private suspend fun swapAssets(context: Context) = withContext(Dispatchers.IO) {
+    try {
+        val sourceDir = File("/home/endlad/Рабочий стол/PROJECT/UI_TEST/Frontend/flutter_ui/assets")
+        val destDir = File(context.filesDir, "flutter_assets")
+        if (sourceDir.exists() && sourceDir.isDirectory) {
+            copyDirectory(sourceDir, destDir)
+            File(context.filesDir, "assets_swapped.marker").writeText(System.currentTimeMillis().toString())
+        }
+    } catch (e: Exception) {
+        // Log error
+    }
+}
+
+private fun copyDirectory(source: File, dest: File) {
+    if (!dest.exists()) dest.mkdirs()
+    source.listFiles()?.forEach { file ->
+        val destFile = File(dest, file.name)
+        if (file.isDirectory) {
+            copyDirectory(file, destFile)
+        } else {
+            file.copyTo(destFile, overwrite = true)
+        }
+    }
 }

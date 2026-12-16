@@ -45,6 +45,9 @@ Future<void> showCommunityLinks(BuildContext context) => glassDialog<void>(
 Future<void> showTurnSettings(BuildContext context) =>
     _sheet<void>(context, 'TURN подсети', const _TurnSettings());
 
+Future<void> showCustomTurnSettings(BuildContext context) =>
+    _sheet<void>(context, 'Custom TURN IPs', const _CustomTurnSettings());
+
 Future<bool?> showSubscription(BuildContext context) =>
     _sheet<bool>(context, 'Импорт подписки', const _Subscription());
 
@@ -754,4 +757,177 @@ Widget _primary(BuildContext context, String title, VoidCallback? callback) {
       ),
     ),
   );
+}
+
+class _CustomTurnSettings extends StatefulWidget {
+  const _CustomTurnSettings();
+  @override
+  State<_CustomTurnSettings> createState() => _CustomTurnSettingsState();
+}
+
+class _CustomTurnSettingsState extends State<_CustomTurnSettings> {
+  final controller = TextEditingController();
+  String? error;
+  bool busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final result = await _fetch('settings');
+      if (mounted) {
+        controller.text = result['customTurnIps']?.toString() ?? '';
+      }
+    } on PlatformException {
+      // ignore
+    }
+  }
+
+  Future<void> _save() async {
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      await _android.invokeMethod<void>('saveCustomTurnIps', {'ips': controller.text.trim()});
+      if (mounted) Navigator.pop(context);
+    } on PlatformException catch (e) {
+      setState(() => error = e.message ?? 'Не удалось сохранить');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 12,
+      children: [
+        TextField(
+          controller: controller,
+          enabled: !busy,
+          maxLines: 5,
+          minLines: 3,
+          decoration: const InputDecoration(
+            labelText: 'Custom TURN IPs',
+            hintText: '1.2.3.4:3478, 5.6.7.8:3478\nили по одному на строке',
+            alignLabelWithHint: true,
+          ),
+        ),
+        if (error != null)
+          Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+        _primary(context, busy ? 'Сохранение…' : 'Сохранить', busy ? null : _save),
+      ],
+    );
+  }
+}
+
+Future<void> showMaxBinding(BuildContext context) =>
+    _sheet<void>(context, 'Привязка MAX', const _MaxBinding());
+
+class _MaxBinding extends StatefulWidget {
+  const _MaxBinding();
+  @override
+  State<_MaxBinding> createState() => _MaxBindingState();
+}
+
+class _MaxBindingState extends State<_MaxBinding> {
+  String? groupUrl;
+  bool busy = false;
+  bool loaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final result = await _fetch('maxBinding');
+      if (mounted) {
+        setState(() {
+          groupUrl = result['groupUrl']?.toString();
+          loaded = true;
+        });
+      }
+    } on PlatformException {
+      if (mounted) setState(() => loaded = true);
+    }
+  }
+
+  Future<void> _bind() async {
+    setState(() => busy = true);
+    try {
+      final result = await _android.invokeMethod<String>('maxBind');
+      if (result == null || !mounted) return;
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Оставить эту привязку?'),
+          content: Text(result),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Нет')),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Да')),
+          ],
+        ),
+      );
+      if (accepted == true && mounted) {
+        await _android.invokeMethod<void>('maxSaveBinding', {'groupUrl': result});
+        _load();
+      }
+    } on PlatformException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'Ошибка')));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _unbind() async {
+    setState(() => busy = true);
+    try {
+      await _android.invokeMethod<void>('maxUnbind');
+      _load();
+    } on PlatformException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'Ошибка')));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!loaded) return const Center(child: CircularProgressIndicator());
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 8,
+      children: [
+        Text(groupUrl ?? 'Группа не выбрана', style: Theme.of(context).textTheme.bodySmall, maxLines: 2, overflow: TextOverflow.ellipsis),
+        const SizedBox(height: 8),
+        Wrap(spacing: 8, runSpacing: 4, children: [
+          OutlinedButton.icon(
+            onPressed: busy ? null : _bind,
+            icon: const Icon(Icons.link, size: 18),
+            label: Text(groupUrl != null ? 'Изменить привязку' : 'Привязать'),
+          ),
+          if (groupUrl != null)
+            TextButton(onPressed: busy ? null : _unbind, child: const Text('Отвязать')),
+        ]),
+        if (busy) ...[const SizedBox(height: 8), const LinearProgressIndicator()],
+      ],
+    );
+  }
 }
