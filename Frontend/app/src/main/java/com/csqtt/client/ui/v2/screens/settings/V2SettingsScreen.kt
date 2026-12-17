@@ -118,6 +118,8 @@ fun V2SettingsScreen(
         initialValue = SettingsStore.cachedTurnTransport ?: CsqttConstants.Tunnel.DEFAULT_TURN_TRANSPORT,
     )
     val goobyEnabled by settingsStore.goobyEnabled.collectAsStateWithLifecycle(SettingsStore.cachedGoobyEnabled)
+    val dionAuthorized by settingsStore.dionAuthorized.collectAsStateWithLifecycle(false)
+    val activePeer by settingsStore.peer.collectAsStateWithLifecycle("")
     val goobyStrategy by settingsStore.goobyStrategy.collectAsStateWithLifecycle(GoobyPolicy.DEFAULT_STRATEGY)
     val srtpMode by settingsStore.srtpMode.collectAsStateWithLifecycle(
         initialValue = SettingsStore.cachedSrtpMode ?: CsqttConstants.SrtpMode.DEFAULT,
@@ -150,6 +152,7 @@ fun V2SettingsScreen(
     var showExtraWorkersInfoDialog by rememberSaveable { mutableStateOf(false) }
     var showTurnSubnetsDialog by rememberSaveable { mutableStateOf(false) }
     var showMaxBindingDialog by rememberSaveable { mutableStateOf(false) }
+    var showDionAuthDialog by remember { mutableStateOf(false) }
     var showAutoJsRiskDialog by remember { mutableStateOf(false) }
     var showTcpTransportRiskDialog by remember { mutableStateOf(false) }
     var pendingAutoJsSelection by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -435,8 +438,8 @@ fun V2SettingsScreen(
             if (effectiveVkAuthMode == CsqttConstants.VkAuth.MODE_DION) {
                 V2ActionSetting(
                     title = "Вход в Dion",
-                    action = dionAuthorized.value ? "Аккаунты" : "Войти",
-                    onAction = { scope.launch { showDionAuthDialog() } },
+                    action = if (dionAuthorized) "Аккаунты" else "Войти",
+                    onAction = { showDionAuthDialog = true },
                 )
             }
 
@@ -569,7 +572,10 @@ fun V2SettingsScreen(
         MaxBindingDialog(onDismiss = { showMaxBindingDialog = false })
     }
     if (showDionAuthDialog) {
-        DionAuthDialog(onDismiss = { showDionAuthDialog = false })
+        DionAuthDialog(
+            peer = activePeer.substringBefore(':'),
+            onDismiss = { showDionAuthDialog = false },
+        )
     }
     if (showTurnTransportGeneralDialog) {
         V2TurnTransportInfoDialog(mode = null, onDismiss = { showTurnTransportGeneralDialog = false })

@@ -205,6 +205,8 @@ class TunnelService : Service() {
                         val configuredHashMode = store.vkHashMode.first()
                         val vkAuthMode = when {
                             requestedVkAuthMode == CsqttConstants.VkAuth.MODE_WORKSPACE -> requestedVkAuthMode
+                            requestedVkAuthMode == CsqttConstants.VkAuth.MODE_MAX -> requestedVkAuthMode
+                            requestedVkAuthMode == CsqttConstants.VkAuth.MODE_DION -> requestedVkAuthMode
                             hashesFromLink && requestedVkAuthMode == CsqttConstants.VkAuth.MODE_AUTO_JS -> CsqttConstants.VkAuth.MODE_CALLS
                             linkAccessToken != null -> {
                                 if (configuredHashMode == CsqttConstants.VkAutoHash.MODE_AUTO_JS) {
@@ -232,6 +234,10 @@ class TunnelService : Service() {
                         if (!isCurrentStart(requestGeneration)) return@launch
                         val resolvedHashes = when {
                             vkAuthMode == CsqttConstants.VkAuth.MODE_WORKSPACE -> ResolvedVkHashes("", false)
+                    vkAuthMode == CsqttConstants.VkAuth.MODE_MAX -> ResolvedVkHashes("", false)
+                    vkAuthMode == CsqttConstants.VkAuth.MODE_DION -> ResolvedVkHashes("", false)
+                            vkAuthMode == CsqttConstants.VkAuth.MODE_MAX -> ResolvedVkHashes("", false)
+                            vkAuthMode == CsqttConstants.VkAuth.MODE_DION -> ResolvedVkHashes("", false)
                             hashesFromLink && linkAccessToken == null && !accountAutoJs -> ResolvedVkHashes(intentHashes, false)
                             else -> resolveAutoHashes(
                                 store,
@@ -454,6 +460,8 @@ class TunnelService : Service() {
                 val configuredHashMode = store.vkHashMode.first()
                 val vkAuthMode = when {
                     requestedVkAuthMode == CsqttConstants.VkAuth.MODE_WORKSPACE -> requestedVkAuthMode
+                    requestedVkAuthMode == CsqttConstants.VkAuth.MODE_MAX -> requestedVkAuthMode
+                    requestedVkAuthMode == CsqttConstants.VkAuth.MODE_DION -> requestedVkAuthMode
                     source.hashesFromLink && requestedVkAuthMode == CsqttConstants.VkAuth.MODE_AUTO_JS -> CsqttConstants.VkAuth.MODE_CALLS
                     source.tokenFromLink -> {
                         if (configuredHashMode == CsqttConstants.VkAutoHash.MODE_AUTO_JS) {
@@ -478,6 +486,8 @@ class TunnelService : Service() {
                 if (!isCurrentStart(requestGeneration)) return@launch
                 val restoredHashes = when {
                     vkAuthMode == CsqttConstants.VkAuth.MODE_WORKSPACE -> ResolvedVkHashes("", false)
+                    vkAuthMode == CsqttConstants.VkAuth.MODE_MAX -> ResolvedVkHashes("", false)
+                    vkAuthMode == CsqttConstants.VkAuth.MODE_DION -> ResolvedVkHashes("", false)
                     source.hashesFromLink && !source.tokenFromLink && !accountAutoJs -> ResolvedVkHashes(source.hashes, false)
                     else -> resolveAutoHashes(
                         store,
@@ -1311,6 +1321,8 @@ class TunnelService : Service() {
             CsqttConstants.VkAuth.MODE_CAPTCHA -> CsqttConstants.VkAuth.MODE_CAPTCHA
             CsqttConstants.VkAuth.MODE_AUTO_JS -> CsqttConstants.VkAuth.MODE_AUTO_JS
             CsqttConstants.VkAuth.MODE_WORKSPACE -> CsqttConstants.VkAuth.MODE_WORKSPACE
+            CsqttConstants.VkAuth.MODE_MAX -> CsqttConstants.VkAuth.MODE_MAX
+            CsqttConstants.VkAuth.MODE_DION -> CsqttConstants.VkAuth.MODE_DION
             else -> CsqttConstants.VkAuth.MODE_CALLS
         }
     }

@@ -1037,14 +1037,15 @@ object TunnelManager {
 
         val workspaceProvider = params.vkAuthMode == CsqttConstants.VkAuth.MODE_WORKSPACE
         val maxProvider = params.vkAuthMode == CsqttConstants.VkAuth.MODE_MAX
-        val jsHashMode = !workspaceProvider && !maxProvider && params.vkHashMode == CsqttConstants.VkAutoHash.MODE_AUTO_JS
-        val jsAuthMode = !workspaceProvider && !maxProvider && params.vkAuthMode == CsqttConstants.VkAuth.MODE_AUTO_JS
-        val effectiveAuthMode = if (workspaceProvider || maxProvider || (jsAuthMode && !jsHashMode)) {
-            CsqttConstants.VkAuth.MODE_CALLS
+        val dionProvider = params.vkAuthMode == CsqttConstants.VkAuth.MODE_DION
+        val jsHashMode = !workspaceProvider && !maxProvider && !dionProvider && params.vkHashMode == CsqttConstants.VkAutoHash.MODE_AUTO_JS
+        val jsAuthMode = !workspaceProvider && !maxProvider && !dionProvider && params.vkAuthMode == CsqttConstants.VkAuth.MODE_AUTO_JS
+        val effectiveAuthMode = if (workspaceProvider || maxProvider || dionProvider || (jsAuthMode && !jsHashMode)) {
+            if (dionProvider) CsqttConstants.VkAuth.MODE_DION else CsqttConstants.VkAuth.MODE_CALLS
         } else {
             params.vkAuthMode
         }
-        if (hashList.isEmpty() && !jsHashMode && !workspaceProvider && !maxProvider) {
+        if (hashList.isEmpty() && !jsHashMode && !workspaceProvider && !maxProvider && !dionProvider) {
             failStartLocked("hash_error", "Ошибка: Хеш не указан")
             return
         }
@@ -1082,6 +1083,19 @@ object TunnelManager {
             }
             cmd.add("-max-turn-file")
             cmd.add(maxTurnFile.absolutePath)
+        } else if (dionProvider) {
+            // Dion mode: TURN credentials were allocated with the user's own
+            // Dion account before the tunnel started, same flow as MAX.
+            val dionTurnFile = File(context.filesDir, "csqtt/dion-turn.json")
+            if (!dionTurnFile.exists()) {
+                failStartLocked(
+                    "dion_error",
+                    "Ошибка: TURN от Dion не получен. Сначала войдите в Dion в настройках.",
+                )
+                return
+            }
+            cmd.add("-dion-turn-file")
+            cmd.add(dionTurnFile.absolutePath)
         } else if (hashList.isNotEmpty()) {
             cmd.add("-vk")
             cmd.add(hashList.joinToString(","))

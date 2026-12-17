@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import java.io.File
 import java.util.UUID
 import org.json.JSONObject
 
@@ -265,6 +266,7 @@ private val DEPLOY_LAST_INSPECTION_PANEL = booleanPreferencesKey("deploy_last_in
         private val GOOBY_STRATEGY = stringPreferencesKey("gooby_strategy")
         private val GOOBY_ENABLED = booleanPreferencesKey("gooby_enabled")
         private val SRTP_MODE = stringPreferencesKey("srtp_mode")
+        private val DION_USE_SRTP = stringPreferencesKey("dion_use_srtp")
         private val CAPTCHA_MODE = stringPreferencesKey("captcha_mode")
         private val CAPTCHA_SOLVE_METHOD = stringPreferencesKey("captcha_solve_method") 
         private val CAPTCHA_WBV_SOLVE_METHOD = stringPreferencesKey("captcha_wbv_solve_method") 
@@ -636,6 +638,7 @@ private val DEPLOY_LAST_INSPECTION_PANEL = booleanPreferencesKey("deploy_last_in
             CsqttConstants.VkAuth.MODE_CAPTCHA -> CsqttConstants.VkAuth.MODE_CAPTCHA
             CsqttConstants.VkAuth.MODE_AUTO_JS -> CsqttConstants.VkAuth.MODE_AUTO_JS
             CsqttConstants.VkAuth.MODE_WORKSPACE -> CsqttConstants.VkAuth.MODE_WORKSPACE
+            CsqttConstants.VkAuth.MODE_DION -> CsqttConstants.VkAuth.MODE_DION
             else -> CsqttConstants.VkAuth.MODE_CALLS
         }
     }
@@ -679,18 +682,21 @@ private val DEPLOY_LAST_INSPECTION_PANEL = booleanPreferencesKey("deploy_last_in
         prefs[getProfileKey(DION_USE_SRTP, profile)] ?: false
     }
 
-    val dionCustomTurn: Flow<String> = dataStore.data.map { prefs ->
-        val profile = prefs[ACTIVE_PROFILE] ?: 0
-        prefs[getProfileKey(DION_CUSTOM_TURN, profile)] ?: ""
-    }
-
-    val dionAuthorized: Flow<Boolean> = dataStore.data.map { prefs ->
-        val profile = prefs[ACTIVE_PROFILE] ?: 0
-        val authId = prefs[getProfileKey(DION_AUTHORIZATION_ID, profile)] ?: ""
-        val token = prefs[getProfileKey(DION_TOKEN, profile)] ?: ""
-        val expiresAt = prefs[getProfileKey(DION_EXPIRES_AT, profile)] ?: 0L
-        authId.isNotBlank() && token.isNotBlank() && expiresAt > System.currentTimeMillis()
-    }
+    /** True when the Dion login produced a usable TURN allocation on disk. */
+    val dionAuthorized: Flow<Boolean> = dataStore.data.map {
+        val file = File(appContext.filesDir, "csqtt/dion-turn.json")
+        if (!file.isFile) return@map false
+        try {
+            val json = JSONObject(file.readText())
+            val assignment = json.optJSONArray("assignments")?.optJSONObject(0) ?: json
+            val expiresAt = assignment.optLong("expires_at", 0L)
+            assignment.optString("username").isNotEmpty() &&
+                assignment.optString("password").isNotEmpty() &&
+                (expiresAt <= 0L || expiresAt > System.currentTimeMillis())
+        } catch (_: Exception) {
+            false
+        }
+    }.distinctUntilChanged()
 
     val customTurnIps: Flow<String> = dataStore.data.map { prefs ->
         val profile = prefs[ACTIVE_PROFILE] ?: 0
@@ -939,6 +945,7 @@ private val DEPLOY_LAST_INSPECTION_PANEL = booleanPreferencesKey("deploy_last_in
                 CsqttConstants.VkAuth.MODE_CAPTCHA -> CsqttConstants.VkAuth.MODE_CAPTCHA
                 CsqttConstants.VkAuth.MODE_AUTO_JS -> CsqttConstants.VkAuth.MODE_AUTO_JS
                 CsqttConstants.VkAuth.MODE_WORKSPACE -> CsqttConstants.VkAuth.MODE_WORKSPACE
+                CsqttConstants.VkAuth.MODE_DION -> CsqttConstants.VkAuth.MODE_DION
                 else -> CsqttConstants.VkAuth.MODE_CALLS
             },
             token = effectiveVkToken(prefs, profile),
@@ -2163,6 +2170,7 @@ private val DEPLOY_LAST_INSPECTION_PANEL = booleanPreferencesKey("deploy_last_in
                 CsqttConstants.VkAuth.MODE_AUTO_JS -> CsqttConstants.VkAuth.MODE_AUTO_JS
                 CsqttConstants.VkAuth.MODE_WORKSPACE -> CsqttConstants.VkAuth.MODE_WORKSPACE
                 CsqttConstants.VkAuth.MODE_MAX -> CsqttConstants.VkAuth.MODE_MAX
+                CsqttConstants.VkAuth.MODE_DION -> CsqttConstants.VkAuth.MODE_DION
                 else -> CsqttConstants.VkAuth.MODE_CALLS
             }
             prefs[getProfileKey(VK_AUTH_MODE, profile)] = normalized
@@ -2174,25 +2182,10 @@ private val DEPLOY_LAST_INSPECTION_PANEL = booleanPreferencesKey("deploy_last_in
         }
     }
 
-    suspend fun saveDionAuthMode(mode: String, forProfile: Int? = null) {
-        dataStore.edit { prefs ->
-            val profile = forProfile ?: prefs[ACTIVE_PROFILE] ?: 0
-            prefs[getProfileKey(VK_AUTH_MODE, profile)] = CsqttConstants.VkAuth.MODE_DION
-            prefs[getProfileKey(VK_HASH_MODE, profile)] = CsqttConstants.VkAutoHash.MODE_MANUAL
-        }
-    }
-
     suspend fun saveDionUseSrtp(enabled: Boolean, forProfile: Int? = null) {
         dataStore.edit { prefs ->
             val profile = forProfile ?: prefs[ACTIVE_PROFILE] ?: 0
             prefs[getProfileKey(DION_USE_SRTP, profile)] = enabled
-        }
-    }
-
-    suspend fun saveDionCustomTurn(turn: String, forProfile: Int? = null) {
-        dataStore.edit { prefs ->
-            val profile = forProfile ?: prefs[ACTIVE_PROFILE] ?: 0
-            prefs[getProfileKey(DION_CUSTOM_TURN, profile)] = turn.trim()
         }
     }
 

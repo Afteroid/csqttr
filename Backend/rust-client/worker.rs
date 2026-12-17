@@ -117,6 +117,7 @@ pub struct RuntimeParams {
     pub workers: Arc<AtomicUsize>,
     pub configured_workers: usize,
     pub max_turn_file: Option<Arc<str>>,
+    pub dion_turn_file: Option<Arc<str>>,
 }
 
 pub struct GroupContext {
@@ -240,13 +241,17 @@ impl Drop for ConfigFlightGuard {
 
 pub async fn run_groups(context: Arc<GroupContext>) {
     let hash_count = context.params.hashes.len();
+    // MAX and Dion both deliver TURN credentials through a file prepared
+    // before the tunnel started, so they share the hash-less cohort layout.
     let is_max_mode = context.params.max_turn_file.is_some();
+    let is_dion_mode = context.params.dion_turn_file.is_some();
+    let is_file_turn_mode = is_max_mode || is_dion_mode;
     
-    if hash_count == 0 && !is_max_mode {
+    if hash_count == 0 && !is_file_turn_mode {
         return;
     }
     
-    let availability: Vec<_> = if is_max_mode {
+    let availability: Vec<_> = if is_file_turn_mode {
         vec![Arc::new(HashAvailability::new(&context.cancel))]
     } else {
         (0..hash_count)
@@ -254,7 +259,7 @@ pub async fn run_groups(context: Arc<GroupContext>) {
             .collect()
     };
     
-    let mut credentials_by_hash: Vec<Vec<Arc<GroupCredentials>>> = if is_max_mode {
+    let mut credentials_by_hash: Vec<Vec<Arc<GroupCredentials>>> = if is_file_turn_mode {
         vec![Vec::new()]
     } else {
         (0..hash_count).map(|_| Vec::new()).collect()
@@ -262,11 +267,11 @@ pub async fn run_groups(context: Arc<GroupContext>) {
     let mut next_credential_id = 1usize;
 
     let mut get_group_credentials = |group_index: usize| -> Arc<GroupCredentials> {
-        let hash_index = if is_max_mode { 0 } else { group_hash_index(group_index, hash_count) };
+        let hash_index = if is_file_turn_mode { 0 } else { group_hash_index(group_index, hash_count) };
         let group_index_for_hash = group_index / hash_count.max(1);
         let cohort_index = credential_cohort_index(group_index_for_hash);
         while credentials_by_hash[hash_index].len() <= cohort_index {
-            let hash = if is_max_mode { String::new() } else { context.params.hashes[hash_index].clone() };
+            let hash = if is_file_turn_mode { String::new() } else { context.params.hashes[hash_index].clone() };
             credentials_by_hash[hash_index].push(Arc::new(GroupCredentials {
                 credential_id: next_credential_id,
                 hash,
@@ -610,7 +615,16 @@ impl GroupCredentials {
         if is_max_mode {
             // For MAX mode, read credentials from max-turn-file
             let max_turn_file = self.context.params.max_turn_file.as_ref().unwrap().as_ref();
-            return self.read_max_turn_credentials(max_turn_file).await;
+            return self.read_turn_credentials_file(max_turn_file, "MAX").await;
+        }
+        
+        // Dion mode: the app allocated TURN credentials with the user's own
+        // Dion account before the tunnel started, so the file is the source.
+        let is_dion_mode = self.hash.is_empty() && self.context.params.dion_turn_file.is_some();
+        
+        if is_dion_mode {
+            let dion_turn_file = self.context.params.dion_turn_file.as_ref().unwrap().as_ref();
+            return self.read_turn_credentials_file(dion_turn_file, "DION").await;
         }
         
         let credential_stream_id = credential_stream_id(self.credential_id);
@@ -658,7 +672,7 @@ impl GroupCredentials {
                     );
                     tokio::select! {
                         _ = self.context.cancel.cancelled() => return None,
-                        _ = self.availability.cancel.cancelped() => return None,
+                        _ = self.availability.cancel.cancelled() => return None,
                         _ = tokio::time::sleep(delay) => {}
                     }
                     return None;
@@ -706,15 +720,19 @@ impl GroupCredentials {
         }
     }
 
-    async fn read_max_turn_credentials(&self, max_turn_file: &str) -> Option<CredentialLease> {
+    /// Reads TURN credentials prepared before the tunnel started.
+    ///
+    /// The same `{"assignments": [...]}` layout is used by the MAX WebView
+    /// bridge and by the Dion login flow, so one reader serves both providers.
+    async fn read_turn_credentials_file(&self, path: &str, source: &str) -> Option<CredentialLease> {
         use std::fs;
         use serde_json::Value;
         
-        // Read and parse max-turn.json
-        let content = match fs::read_to_string(max_turn_file) {
+        // Read and parse the provider file (max-turn.json / dion-turn.json)
+        let content = match fs::read_to_string(path) {
             Ok(c) => c,
             Err(e) => {
-                crate::log_error!("[MAX] Failed to read max-turn.json: {e}");
+                crate::log_error!("[{source}] Failed to read {path}: {e}");
                 return None;
             }
         };
@@ -722,7 +740,7 @@ impl GroupCredentials {
         let value: Value = match serde_json::from_str(&content) {
             Ok(v) => v,
             Err(e) => {
-                crate::log_error!("[MAX] Failed to parse max-turn.json: {e}");
+                crate::log_error!("[{source}] Failed to parse {path}: {e}");
                 return None;
             }
         };
@@ -731,7 +749,7 @@ impl GroupCredentials {
         let assignments = match value.get("assignments").and_then(|a| a.as_array()) {
             Some(arr) if !arr.is_empty() => arr,
             _ => {
-                crate::log_error!("[MAX] No valid assignments in max-turn.json");
+                crate::log_error!("[{source}] No valid assignments in {path}");
                 return None;
             }
         };
@@ -742,7 +760,7 @@ impl GroupCredentials {
         let username = match assignment.get("username").and_then(|u| u.as_str()) {
             Some(u) if !u.is_empty() => u.to_string(),
             _ => {
-                crate::log_error!("[MAX] No username in assignment");
+                crate::log_error!("[{source}] No username in assignment");
                 return None;
             }
         };
@@ -750,7 +768,7 @@ impl GroupCredentials {
         let password = match assignment.get("password").and_then(|p| p.as_str()) {
             Some(p) if !p.is_empty() => p.to_string(),
             _ => {
-                crate::log_error!("[MAX] No password in assignment");
+                crate::log_error!("[{source}] No password in assignment");
                 return None;
             }
         };
@@ -764,7 +782,7 @@ impl GroupCredentials {
         };
         
         if urls.is_empty() {
-            crate::log_error!("[MAX] No valid TURN URLs in assignment");
+            crate::log_error!("[{source}] No valid TURN URLs in assignment");
             return None;
         }
         
@@ -775,7 +793,7 @@ impl GroupCredentials {
                 .unwrap_or_default()
                 .as_secs() as i64;
             if expires_at <= now {
-                crate::log_error!("[MAX] TURN credentials expired");
+                crate::log_error!("[{source}] TURN credentials expired");
                 return None;
             }
         }
@@ -787,14 +805,14 @@ impl GroupCredentials {
         };
         
         crate::log_error!(
-            "[КРЕД #{}] MAX TURN: {} адресов",
+            "[КРЕД #{}] {source} TURN: {} адресов",
             self.credential_id,
             creds.server_addresses.len()
         );
         
         let mut state = self.state.lock().await;
         if !state.store(creds) {
-            crate::log_error!("[MAX] Failed to store credentials");
+            crate::log_error!("[{source}] Failed to store credentials");
             return None;
         }
         drop(state);
