@@ -35,6 +35,7 @@ mod turn_endpoint;
 mod turn_ip_pool;
 mod turn_stream;
 mod vk_js_calls;
+mod dion;
 #[path = "../shared/wire_protocol.rs"]
 mod wire_protocol;
 mod worker;
@@ -42,6 +43,7 @@ mod wrap;
 
 use anyhow::{Context, Result, bail};
 use auth::{VkAuth, VkHashCheck, VkProvider};
+use dion::{DionAuth, DionProvider, DionTurnCredentials};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use captcha::CaptchaSolver;
 use clap::Parser;
@@ -98,7 +100,7 @@ struct Arguments {
     listen: String,
     #[arg(long, default_value = "", allow_hyphen_values = true)]
     vk: String,
-    /// TURN provider: vk_calls (join link) or vk_workspace (guest).
+    /// TURN provider: vk_calls (join link), vk_workspace (guest), or dion.
     #[arg(long, default_value = "vk_calls")]
     provider: String,
     #[arg(long, default_value = "manual")]
@@ -248,8 +250,12 @@ async fn run(arguments: Arguments) -> Result<i32> {
     if arguments.gooby && turn_transport == TurnTransportMode::Udp {
         bail!("[КЛИЕНТ] Встроенный Gooby требует TCP/TLS");
     }
-    let provider = VkProvider::parse(&arguments.provider)?;
+    let provider = match arguments.provider.as_str() {
+        "dion" => { /* handled separately */ VkProvider::Calls } // placeholder, actual Dion handling is separate
+        _ => VkProvider::parse(&arguments.provider)?,
+    };
     let workspace = provider == VkProvider::Workspace;
+    let is_dion = arguments.provider == "dion";
     if arguments.validate_vk_hashes {
         if workspace {
             bail!("[КЛИЕНТ] --validate-vk-hashes доступен только для vk_calls");
@@ -370,6 +376,23 @@ async fn run(arguments: Arguments) -> Result<i32> {
         .filter(|value| !value.is_empty())
         .map(str::to_owned)
         .collect();
+
+    // Initialize Dion auth if provider is dion
+    let dion_auth = if is_dion {
+        let data_dir = if arguments.data_dir.is_empty() {
+            dirs::data_dir().unwrap_or_else(|| std::path::PathBuf::from(".")).join("csqtt")
+        } else {
+            std::path::PathBuf::from(&arguments.data_dir)
+        };
+        let mut auth = DionAuth::new(data_dir, arguments.dion_use_srtp, 
+            if arguments.dion_custom_turn.is_empty() { None } else { Some(arguments.dion_custom_turn.clone()) }).await?;
+        if !auth.is_authenticated() {
+            crate::log_error!("[DION] Not authenticated. Starting desktop authentication...");
+            auth.authenticate_desktop().await?;
+        }
+        Some(Arc::new(auth))
+    } else { None };
+
     let auth = Arc::new(VkAuth::new(
         provider,
         &vk_auth_mode,
