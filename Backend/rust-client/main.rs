@@ -265,8 +265,9 @@ async fn run(arguments: Arguments) -> Result<i32> {
     }
     let js_hash_mode = !workspace && arguments.vk_hash_mode == "auto_js";
     let max_mode = !workspace && arguments.vk_auth_mode == "max";
+    let dion_mode = !workspace && arguments.vk_auth_mode == "dion";
     let mut vk_auth_mode = arguments.vk_auth_mode.clone();
-    let js_auth_mode = if workspace || max_mode {
+    let js_auth_mode = if workspace || max_mode || dion_mode {
         false
     } else if vk_auth_mode == "auto_js" && !js_hash_mode {
         crate::log_error!(
@@ -280,11 +281,15 @@ async fn run(arguments: Arguments) -> Result<i32> {
     if arguments.peer.is_empty() {
         bail!("[КЛИЕНТ] Нужен -peer");
     }
-    if !workspace && !js_hash_mode && !max_mode && arguments.vk.is_empty() {
+    if !workspace && !js_hash_mode && !max_mode && !dion_mode && arguments.vk.is_empty() {
         bail!("[КЛИЕНТ] Для vk_calls нужны хеши VK (--vk)");
     }
     if max_mode && arguments.max_turn_file.is_empty() {
         bail!("[КЛИЕНТ] Для режима MAX нужен --max-turn-file");
+    }
+    if dion_mode {
+        // Dion mode: TURN credentials will be obtained via dion-auth binary
+        // No VK hashes needed
     }
     let password = std::env::var("CSQTT_PASSWORD").unwrap_or_default();
     if password.is_empty() {

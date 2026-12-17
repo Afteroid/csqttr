@@ -51,6 +51,7 @@ object CsqttConstants {
         const val MODE_WORKSPACE = "workspace"
         const val MODE_AUTO_JS = "auto_js"
         const val MODE_MAX = "max"
+        const val MODE_DION = "dion"
     }
 
     object SrtpMode {
@@ -129,6 +130,14 @@ object CsqttConstants {
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val GCM_TAG_BITS = 128
         const val VERSION_PREFIX = "v1:"
+    }
+
+    object Dion {
+        const val REDIRECT_URI = "csqtt://dion-callback"
+        const val AUTH_URL = "https://dion.ru/auth"
+        const val TOKEN_URL = "https://api.dion.ru/oauth/token"
+        const val CLIENT_ID = "csqtt"
+        const val SCOPE = "openid profile email turn"
     }
 
     object VkAutoHash {

@@ -15,6 +15,7 @@ internal fun normalizeVkModeSelection(
         CsqttConstants.VkAuth.MODE_AUTO_JS -> CsqttConstants.VkAuth.MODE_AUTO_JS
         CsqttConstants.VkAuth.MODE_WORKSPACE -> CsqttConstants.VkAuth.MODE_WORKSPACE
         CsqttConstants.VkAuth.MODE_MAX -> CsqttConstants.VkAuth.MODE_MAX
+        CsqttConstants.VkAuth.MODE_DION -> CsqttConstants.VkAuth.MODE_DION
         else -> CsqttConstants.VkAuth.MODE_CALLS
     }
     val hashMode = when (requestedHashMode) {
@@ -26,6 +27,8 @@ internal fun normalizeVkModeSelection(
         authMode == CsqttConstants.VkAuth.MODE_WORKSPACE ->
             VkModeSelection(authMode, CsqttConstants.VkAutoHash.MODE_MANUAL)
         authMode == CsqttConstants.VkAuth.MODE_MAX ->
+            VkModeSelection(authMode, CsqttConstants.VkAutoHash.MODE_MANUAL)
+        authMode == CsqttConstants.VkAuth.MODE_DION ->
             VkModeSelection(authMode, CsqttConstants.VkAutoHash.MODE_MANUAL)
         authMode == CsqttConstants.VkAuth.MODE_AUTO_JS ||
             hashMode == CsqttConstants.VkAutoHash.MODE_AUTO_JS ->
@@ -44,6 +47,7 @@ internal fun vkHashModeForAuthMode(
 ): String = when (requestedAuthMode) {
     CsqttConstants.VkAuth.MODE_AUTO_JS -> CsqttConstants.VkAutoHash.MODE_AUTO_JS
     CsqttConstants.VkAuth.MODE_MAX -> CsqttConstants.VkAutoHash.MODE_MANUAL
+    CsqttConstants.VkAuth.MODE_DION -> CsqttConstants.VkAutoHash.MODE_MANUAL
     CsqttConstants.VkAuth.MODE_CALLS -> if (currentHashMode == CsqttConstants.VkAutoHash.MODE_AUTO_JS) {
         if (hasVkToken) CsqttConstants.VkAutoHash.MODE_AUTO_API else CsqttConstants.VkAutoHash.MODE_MANUAL
     } else {
@@ -56,7 +60,7 @@ internal fun vkAuthModeForHashMode(requestedHashMode: String, currentAuthMode: S
     when (requestedHashMode) {
         CsqttConstants.VkAutoHash.MODE_AUTO_JS -> CsqttConstants.VkAuth.MODE_AUTO_JS
         CsqttConstants.VkAutoHash.MODE_AUTO_API -> CsqttConstants.VkAuth.MODE_CALLS
-        else -> if (currentAuthMode == CsqttConstants.VkAuth.MODE_AUTO_JS || currentAuthMode == CsqttConstants.VkAuth.MODE_WORKSPACE || currentAuthMode == CsqttConstants.VkAuth.MODE_MAX) {
+        else -> if (currentAuthMode == CsqttConstants.VkAuth.MODE_AUTO_JS || currentAuthMode == CsqttConstants.VkAuth.MODE_WORKSPACE || currentAuthMode == CsqttConstants.VkAuth.MODE_MAX || currentAuthMode == CsqttConstants.VkAuth.MODE_DION) {
             CsqttConstants.VkAuth.MODE_CALLS
         } else {
             normalizeVkModeSelection(currentAuthMode, requestedHashMode, false).authMode

@@ -1,6 +1,7 @@
 package com.csqtt.client.ui.v2.screens.settings
 
 import com.csqtt.client.ui.v2.dialogs.MaxBindingDialog
+import com.csqtt.client.ui.v2.dialogs.DionAuthDialog
 import com.csqtt.client.ui.v2.dialogs.V2AutoVkRiskDialog
 import com.csqtt.client.ui.v2.dialogs.V2ExtraWorkersInfoDialog
 import com.csqtt.client.ui.v2.dialogs.V2ImportExportDialog
@@ -176,14 +177,15 @@ fun V2SettingsScreen(
     val vkTokenActive = savedVkAccessToken?.isNotBlank() == true
 
     val workModeOptions = if (participantMode && linkHashes.isNotEmpty()) {
-        listOf("Авто", "VK Workspace", "MAX")
+        listOf("Авто", "VK Workspace", "MAX", "Dion")
     } else {
-        listOf("Авто", "Авто ВК", "VK Workspace", "MAX")
+        listOf("Авто", "Авто ВК", "VK Workspace", "MAX", "Dion")
     }
 
     fun workModeKey(label: String): String = when (label) {
         "VK Workspace" -> CsqttConstants.VkAuth.MODE_WORKSPACE
         "MAX" -> CsqttConstants.VkAuth.MODE_MAX
+        "Dion" -> CsqttConstants.VkAuth.MODE_DION
         "Авто" -> CsqttConstants.VkAuth.MODE_CALLS
         "Авто ВК" -> CsqttConstants.VkAuth.MODE_AUTO_JS
         else -> CsqttConstants.VkAuth.MODE_CALLS
@@ -192,6 +194,7 @@ fun V2SettingsScreen(
     fun workModeLabel(mode: String): String = when (mode) {
         CsqttConstants.VkAuth.MODE_WORKSPACE -> "VK Workspace"
         CsqttConstants.VkAuth.MODE_MAX -> "MAX"
+        CsqttConstants.VkAuth.MODE_DION -> "Dion"
         CsqttConstants.VkAuth.MODE_CALLS -> "Авто"
         CsqttConstants.VkAuth.MODE_AUTO_JS -> "Авто ВК"
         else -> "Выбрать"
@@ -429,6 +432,13 @@ fun V2SettingsScreen(
                     onAction = { showMaxBindingDialog = true },
                 )
             }
+            if (effectiveVkAuthMode == CsqttConstants.VkAuth.MODE_DION) {
+                V2ActionSetting(
+                    title = "Вход в Dion",
+                    action = dionAuthorized.value ? "Аккаунты" : "Войти",
+                    onAction = { scope.launch { showDionAuthDialog() } },
+                )
+            }
 
             if (!participantMode) {
                 V2ActionSetting(
@@ -557,6 +567,9 @@ fun V2SettingsScreen(
     }
     if (showMaxBindingDialog) {
         MaxBindingDialog(onDismiss = { showMaxBindingDialog = false })
+    }
+    if (showDionAuthDialog) {
+        DionAuthDialog(onDismiss = { showDionAuthDialog = false })
     }
     if (showTurnTransportGeneralDialog) {
         V2TurnTransportInfoDialog(mode = null, onDismiss = { showTurnTransportGeneralDialog = false })

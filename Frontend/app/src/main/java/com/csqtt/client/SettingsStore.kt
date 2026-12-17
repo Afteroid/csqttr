@@ -674,6 +674,24 @@ private val DEPLOY_LAST_INSPECTION_PANEL = booleanPreferencesKey("deploy_last_in
         }
     }
 
+    val dionUseSrtp: Flow<Boolean> = dataStore.data.map { prefs ->
+        val profile = prefs[ACTIVE_PROFILE] ?: 0
+        prefs[getProfileKey(DION_USE_SRTP, profile)] ?: false
+    }
+
+    val dionCustomTurn: Flow<String> = dataStore.data.map { prefs ->
+        val profile = prefs[ACTIVE_PROFILE] ?: 0
+        prefs[getProfileKey(DION_CUSTOM_TURN, profile)] ?: ""
+    }
+
+    val dionAuthorized: Flow<Boolean> = dataStore.data.map { prefs ->
+        val profile = prefs[ACTIVE_PROFILE] ?: 0
+        val authId = prefs[getProfileKey(DION_AUTHORIZATION_ID, profile)] ?: ""
+        val token = prefs[getProfileKey(DION_TOKEN, profile)] ?: ""
+        val expiresAt = prefs[getProfileKey(DION_EXPIRES_AT, profile)] ?: 0L
+        authId.isNotBlank() && token.isNotBlank() && expiresAt > System.currentTimeMillis()
+    }
+
     val customTurnIps: Flow<String> = dataStore.data.map { prefs ->
         val profile = prefs[ACTIVE_PROFILE] ?: 0
         val subnetId = prefs[getProfileKey(SELECTED_TURN_SUBNET, profile)] ?: ""
@@ -2153,6 +2171,28 @@ private val DEPLOY_LAST_INSPECTION_PANEL = booleanPreferencesKey("deploy_last_in
                 currentHashMode = prefs[getProfileKey(VK_HASH_MODE, profile)],
                 hasVkToken = effectiveVkToken(prefs, profile).isNotBlank(),
             )
+        }
+    }
+
+    suspend fun saveDionAuthMode(mode: String, forProfile: Int? = null) {
+        dataStore.edit { prefs ->
+            val profile = forProfile ?: prefs[ACTIVE_PROFILE] ?: 0
+            prefs[getProfileKey(VK_AUTH_MODE, profile)] = CsqttConstants.VkAuth.MODE_DION
+            prefs[getProfileKey(VK_HASH_MODE, profile)] = CsqttConstants.VkAutoHash.MODE_MANUAL
+        }
+    }
+
+    suspend fun saveDionUseSrtp(enabled: Boolean, forProfile: Int? = null) {
+        dataStore.edit { prefs ->
+            val profile = forProfile ?: prefs[ACTIVE_PROFILE] ?: 0
+            prefs[getProfileKey(DION_USE_SRTP, profile)] = enabled
+        }
+    }
+
+    suspend fun saveDionCustomTurn(turn: String, forProfile: Int? = null) {
+        dataStore.edit { prefs ->
+            val profile = forProfile ?: prefs[ACTIVE_PROFILE] ?: 0
+            prefs[getProfileKey(DION_CUSTOM_TURN, profile)] = turn.trim()
         }
     }
 
