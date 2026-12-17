@@ -96,10 +96,6 @@ jobs:
           rm "$archive"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
 
-      - name: Resolve Flutter dependencies
-        working-directory: Frontend/flutter_ui
-        run: flutter pub get
-
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
