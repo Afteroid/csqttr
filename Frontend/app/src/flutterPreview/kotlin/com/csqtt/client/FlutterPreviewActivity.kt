@@ -185,6 +185,10 @@ class FlutterPreviewActivity : FlutterActivity() {
             mapOf("name" to server.serverName.ifBlank { server.ip }, "host" to server.ip)
         }
         "saveServer" -> saveServer(call)
+        "servers" -> listServers()
+        "saveServerGroup" -> saveServerGroup(call)
+        "deleteServerGroup" -> deleteServerGroup(call)
+        "selectServerGroup" -> selectServerGroup(call)
         "turn" -> mapOf(
             "selected" to store.selectedTurnSubnet.first(),
             "limit" to store.turnSubnetIpLimit.first(),
@@ -256,6 +260,160 @@ class FlutterPreviewActivity : FlutterActivity() {
         if (keys) deployStore.saveSshKeys(privateKey, call.text("passphrase"), "", forProfile = profile)
         deployStore.saveActiveProfile(profile)
         if (!busy() && connection != null) store.saveActiveProfile(connection)
+    }
+
+    private suspend fun listServers(): Map<String, Any> {
+        val groupsFile = File(filesDir, "csqtt/server_groups.json")
+        val groups = if (groupsFile.exists()) {
+            try {
+                val json = JSONObject(groupsFile.readText())
+                val arr = json.optJSONArray("groups")
+                if (arr != null) {
+                    (0 until arr.length()).map { i ->
+                        val obj = arr.optJSONObject(i)
+                        mapOf(
+                            "id" to obj.optString("id", ""),
+                            "name" to obj.optString("name", ""),
+                            "host" to obj.optString("host", ""),
+                            "port" to obj.optInt("port", 22),
+                            "login" to obj.optString("login", "root"),
+                            "duration" to obj.optInt("duration", 0),
+                            "active" to obj.optBoolean("active", false),
+                        )
+                    }
+                } else emptyList()
+            } catch (_: Exception) {
+                emptyList()
+            }
+        } else emptyList()
+        return mapOf("groups" to groups, "activeGroup" to groupsFile.readText().let { activeGroupId(it) })
+    }
+
+    private fun activeGroupId(content: String): String? {
+        return try {
+            JSONObject(content).optString("activeGroupId", null).takeIf { it.isNotBlank() }
+        } catch (_: Exception) { null }
+    }
+
+    private suspend fun saveServerGroup(call: MethodCall) {
+        val id = call.text("id").trim().ifBlank { java.util.UUID.randomUUID().toString() }
+        val name = call.text("name").trim()
+        require(name.isNotBlank()) { "Укажите имя сервера" }
+        val host = call.text("host").trim()
+        require(host.isNotBlank()) { "Укажите адрес сервера" }
+        val port = call.text("port").ifBlank { "22" }.toIntOrNull()
+        require(port != null && port in 1..65535) { "Порт от 1 до 65535" }
+        val login = call.text("login").trim().ifBlank { "root" }
+        val duration = call.text("duration").toIntOrNull() ?: 0
+        require(duration >= 0) { "Длительность не может быть отрицательной" }
+        val makeActive = call.argument<Boolean>("active") == true
+
+        val groupsFile = File(filesDir, "csqtt/server_groups.json")
+        groupsFile.parentFile?.mkdirs()
+        var groups: MutableList<Map<String, Any?>> = if (groupsFile.exists()) {
+            try {
+                val json = JSONObject(groupsFile.readText())
+                val arr = json.optJSONArray("groups")
+                if (arr != null) {
+                    (0 until arr.length()).mapNotNull { i ->
+                        val obj = arr.optJSONObject(i)
+                        if (obj == null) null else mapOf(
+                            "id" to obj.optString("id", ""),
+                            "name" to obj.optString("name", ""),
+                            "host" to obj.optString("host", ""),
+                            "port" to obj.optInt("port", 22),
+                            "login" to obj.optString("login", "root"),
+                            "duration" to obj.optInt("duration", 0),
+                            "active" to obj.optBoolean("active", false),
+                        )
+                    }.toMutableList()
+                } else mutableListOf()
+            } catch (_: Exception) {
+                mutableListOf()
+            }
+        } else mutableListOf()
+
+        val existingIndex = groups.indexOfFirst { it["id"] == id }
+        val group = mapOf(
+            "id" to id,
+            "name" to name,
+            "host" to host,
+            "port" to port,
+            "login" to login,
+            "duration" to duration,
+            "active" to makeActive,
+        )
+        if (existingIndex >= 0) {
+            groups[existingIndex] = group
+        } else {
+            groups.add(group)
+        }
+
+        if (makeActive) {
+            groups.forEach { it["active"] = false }
+            groups[groups.indexOfFirst { it["id"] == id }]["active"] = true
+        }
+
+        val out = JSONObject().put("groups", org.json.JSONArray(groups.map { JSONObject(it) }))
+        if (makeActive) out.put("activeGroupId", id)
+        groupsFile.writeText(out.toString())
+    }
+
+    private suspend fun deleteServerGroup(call: MethodCall) {
+        val id = call.text("id").trim()
+        require(id.isNotBlank()) { "Укажите ID группы" }
+        val groupsFile = File(filesDir, "csqtt/server_groups.json")
+        if (!groupsFile.exists()) return
+        try {
+            val json = JSONObject(groupsFile.readText())
+            val arr = json.optJSONArray("groups")
+            if (arr == null) return
+            val newArr = org.json.JSONArray()
+            var wasActive = false
+            (0 until arr.length()).forEach { i ->
+                val obj = arr.optJSONObject(i)
+                if (obj != null) {
+                    if (obj.optString("id", "") == id) {
+                        wasActive = obj.optBoolean("active", false)
+                    } else {
+                        newArr.put(obj)
+                    }
+                }
+            }
+            val out = JSONObject().put("groups", newArr)
+            if (wasActive && newArr.length() > 0) {
+                out.put("activeGroupId", newArr.optJSONObject(0).optString("id", ""))
+                newArr.optJSONObject(0)?.put("active", true)
+            }
+            groupsFile.writeText(out.toString())
+        } catch (_: Exception) {}
+    }
+
+    private suspend fun selectServerGroup(call: MethodCall) {
+        val id = call.text("id").trim()
+        require(id.isNotBlank()) { "Укажите ID группы" }
+        val groupsFile = File(filesDir, "csqtt/server_groups.json")
+        if (!groupsFile.exists()) return
+        try {
+            val json = JSONObject(groupsFile.readText())
+            val arr = json.optJSONArray("groups")
+            if (arr == null) return
+            var found = false
+            (0 until arr.length()).forEach { i ->
+                val obj = arr.optJSONObject(i)
+                if (obj != null && obj.optString("id", "") == id) {
+                    obj.put("active", true)
+                    found = true
+                } else if (obj != null) {
+                    obj.put("active", false)
+                }
+            }
+            if (found) {
+                json.put("groups", arr)
+                json.put("activeGroupId", id)
+                groupsFile.writeText(json.toString())
+            }
+        } catch (_: Exception) {}
     }
 
     private suspend fun saveTurn(call: MethodCall) {
