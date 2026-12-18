@@ -99,6 +99,50 @@ void main() {
     );
   });
 
+  testWidgets(
+    'filters counts and clears the current tab before native refresh',
+    (tester) async {
+      await tester.pumpWidget(const CsqttApp());
+      await tester.pumpAndSettle();
+      await tester.tap(find.bySemanticsLabel('Логи'));
+      await tester.pumpAndSettle();
+      expect(find.byType(FilterChip), findsNWidgets(3));
+      expect(find.text('Ошибки 0'), findsOneWidget);
+      expect(find.text('Предупреждения 0'), findsOneWidget);
+      expect(find.text('Инфо 30'), findsOneWidget);
+      await tester.tap(find.text('Инфо 30'));
+      await tester.pumpAndSettle();
+      expect(find.text('Поток готов'), findsNothing);
+      await tester.tap(find.text('Инфо 30'));
+      await tester.pumpAndSettle();
+      expect(find.text('Поток готов'), findsOneWidget);
+      await tester.tap(find.byTooltip('Очистить логи'));
+      await tester.pumpAndSettle();
+      expect(find.text('Поток готов'), findsNothing);
+      expect(find.text('Инфо 0'), findsOneWidget);
+      expect(find.text('Активных: 3'), findsOneWidget);
+
+      const codec = StandardMethodCodec();
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      await messenger.handlePlatformMessage(
+        'csqtt/logs',
+        codec.encodeSuccessEnvelope({
+          'stats': 'Активных: 3',
+          'entries': [
+            {'id': 5, 'message': '[СЕТЬ] Поток готов', 'count': 30},
+            {'id': 6, 'message': '[WARN] Новый лог', 'level': 'WARN'},
+          ],
+        }),
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Поток готов'), findsNothing);
+      expect(find.text('Новый лог'), findsOneWidget);
+      expect(find.text('Предупреждения 1'), findsOneWidget);
+    },
+  );
+
   testWidgets('shows VK Workspace and Gooby in settings', (tester) async {
     await tester.pumpWidget(const CsqttApp());
     await tester.pumpAndSettle();

@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.sync.withLock
 import java.io.File
@@ -2102,12 +2103,17 @@ object TunnelManager {
         }
     }
 
+    suspend fun clearLogsForUi(): Long = withContext(Dispatchers.Main.immediate) {
+        clearLogs()
+        nextLogId
+    }
+
     fun clearLogs() {
         synchronized(pendingLogLock) {
             pendingLogs.clear()
         }
         unreadErrorCount.value = 0
-        scope.launch(Dispatchers.Main) {
+        scope.launch(Dispatchers.Main.immediate) {
             logs.clear()
         }
         if (!running.value) {

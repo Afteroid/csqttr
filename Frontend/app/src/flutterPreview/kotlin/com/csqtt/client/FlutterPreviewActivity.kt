@@ -156,7 +156,7 @@ class FlutterPreviewActivity : FlutterActivity() {
         "settings" -> settings()
         "setting" -> updateSetting(call)
         "toggle" -> toggle()
-        "clearLogs" -> TunnelManager.clearLogs()
+        "clearLogs" -> TunnelManager.clearLogsForUi()
         "copyLogs" -> TunnelManager.logs.toLogExport(TunnelManager.stats.value)
         "profile" -> mapOf("name" to store.profileNames.first()[store.activeProfile.first()].orEmpty(),
             "host" to store.peer.first(), "port" to store.serverPeerPort.first(),
