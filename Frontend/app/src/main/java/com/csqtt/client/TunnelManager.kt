@@ -172,10 +172,6 @@ object TunnelManager {
     @Volatile
     private var lastAppliedDns: String? = null
     
-    // MAX TURN bridge
-    @Volatile
-    @Volatile
-
     @Volatile
     var isLoggingEnabled = true
         set(value) {
