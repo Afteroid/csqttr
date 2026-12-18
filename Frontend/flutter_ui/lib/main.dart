@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'components.dart';
 import 'glass.dart';
@@ -12,6 +13,8 @@ import 'logs.dart';
 import 'palette.dart';
 import 'settings.dart';
 import 'routing.dart';
+import 'servers.dart';
+import 'panel_peer.dart';
 
 typedef Data = Map<Object?, Object?>;
 
@@ -175,6 +178,73 @@ class _ShellState extends State<Shell> {
   bool inSettings = false;
   int serverRevision = 0;
   final addProfileAnchor = GlobalKey();
+  PanelPeerVolunteer? _peerVolunteer;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.tunnel.addListener(_syncPeer);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _showPeerNotice());
+  }
+
+  Future<void> _showPeerNotice() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!mounted || prefs.getBool('peer_consent_notice_v1') == true) return;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('P2P для управления панелью'),
+          content: const Text(
+            'Ретрансляция выключена. Если включить её в настройках, ваше устройство сможет пересылать зашифрованные запросы к одной заранее указанной панели, только пока включён CSQTTR VPN. Это может расходовать трафик; выключить можно в любой момент.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Понятно'),
+            ),
+          ],
+        ),
+      );
+      await prefs.setBool('peer_consent_notice_v1', true);
+    } catch (_) {
+      /* A missing prefs service must not block launch. */
+    }
+  }
+
+  void _syncPeer() => _peerVolunteer?.update(
+    enabled: true,
+    vpnRunning:
+        widget.tunnel.value['running'] == true &&
+        widget.tunnel.value['stopping'] != true,
+  );
+
+  Future<void> _setPeer(bool enabling) async {
+    if (!enabling) {
+      setState(() {
+        _peerVolunteer?.close();
+        _peerVolunteer = null;
+      });
+      return;
+    }
+    final v = await showVolunteerPeerConfig(context);
+    if (!mounted || v == null) {
+      v?.close();
+      return;
+    }
+    setState(() {
+      _peerVolunteer?.close();
+      _peerVolunteer = v;
+    });
+    _syncPeer();
+  }
+
+  @override
+  void dispose() {
+    widget.tunnel.removeListener(_syncPeer);
+    _peerVolunteer?.close();
+    super.dispose();
+  }
 
   Future<void> action(String name, [Data? data]) async {
     try {
@@ -193,8 +263,7 @@ class _ShellState extends State<Shell> {
     final settings = widget.settings;
     final tabs = [
       PageTab.connection,
-      if (settings['owner'] == true)
-        PageTab.servers,
+      if (settings['owner'] == true) PageTab.servers,
       if (settings['owner'] == true || settings['showLogs'] == true)
         PageTab.logs,
       if (settings['owner'] == true) PageTab.deploy,
@@ -204,7 +273,7 @@ class _ShellState extends State<Shell> {
     final palette = CsqttColors.of(context);
     final body = switch (tab) {
       PageTab.connection => connection(settings),
-      PageTab.servers => ServersScreen(),
+      PageTab.servers => ServersScreen(onAdd: addServer),
       PageTab.logs => const LogScreen(),
       PageTab.routing => const RoutingScreen(),
       PageTab.deploy => DeployScreen(
@@ -461,6 +530,8 @@ class _ShellState extends State<Shell> {
     );
   }
 
+  bool profilesExpanded = false;
+
   Widget connection(Data settings) {
     final palette = CsqttColors.of(context);
     final profiles = (settings['profiles'] as List? ?? const []).cast<Map>();
@@ -546,7 +617,7 @@ class _ShellState extends State<Shell> {
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: CsqttPanel(
-            onTap: () => chooseProfile(profiles),
+            onTap: () => setState(() => profilesExpanded = !profilesExpanded),
             padding: const EdgeInsets.symmetric(horizontal: 18),
             child: SizedBox(
               height: 60,
@@ -566,65 +637,67 @@ class _ShellState extends State<Shell> {
                       ),
                     ),
                   ),
-                  const Icon(Icons.keyboard_arrow_up, size: 22),
+                  Icon(
+                    profilesExpanded
+                        ? Icons.keyboard_arrow_down
+                        : Icons.keyboard_arrow_up,
+                    size: 22,
+                  ),
                 ],
               ),
             ),
           ),
         ),
+        if (profilesExpanded)
+          CsqttPanel(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * .28,
+              ),
+              child: ListView(
+                key: const ValueKey('inlineProfiles'),
+                shrinkWrap: true,
+                children: [
+                  for (final item in profiles)
+                    ListTile(
+                      title: Text(item['name'] as String? ?? ''),
+                      selected: item['slot'] == settings['active'],
+                      trailing: IconButton(
+                        tooltip: 'Редактировать',
+                        icon: const Icon(Icons.edit),
+                        onPressed: () async {
+                          final slot = item['slot'];
+                          setState(() => profilesExpanded = false);
+                          if (slot != widget.settings['active']) {
+                            await action('selectProfile', {'slot': slot});
+                          }
+                          if (mounted && widget.settings['active'] == slot) {
+                            await editProfile(false);
+                          }
+                        },
+                      ),
+                      onTap: () {
+                        setState(() => profilesExpanded = false);
+                        unawaited(
+                          action('selectProfile', {'slot': item['slot']}),
+                        );
+                      },
+                    ),
+                  TextButton(
+                    onPressed: () {
+                      setState(() => profilesExpanded = false);
+                      addProfile();
+                    },
+                    child: const Text('Добавить профиль'),
+                  ),
+                ],
+              ),
+            ),
+          ),
       ],
     );
   }
-
-  Future<void> chooseProfile(List<Map> profiles) => glassDialog<void>(
-    context,
-    (dialog) => Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const Text(
-          'Профили',
-          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
-        ),
-        Flexible(
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              for (final profile in profiles)
-                ListTile(
-                  title: Text(profile['name'] as String? ?? ''),
-                  selected: profile['slot'] == widget.settings['active'],
-                  trailing: IconButton(
-                    tooltip: 'Редактировать',
-                    icon: const Icon(Icons.edit),
-                    onPressed: () async {
-                      final slot = profile['slot'];
-                      Navigator.pop(dialog);
-                      if (slot != widget.settings['active'])
-                        await action('selectProfile', {'slot': slot});
-                      if (mounted && widget.settings['active'] == slot)
-                        await editProfile(false);
-                    },
-                  ),
-                  onTap: () {
-                    Navigator.pop(dialog);
-                    unawaited(
-                      action('selectProfile', {'slot': profile['slot']}),
-                    );
-                  },
-                ),
-            ],
-          ),
-        ),
-        TextButton(
-          onPressed: () {
-            Navigator.pop(dialog);
-            addProfile();
-          },
-          child: const Text('Добавить профиль'),
-        ),
-      ],
-    ),
-  );
 
   Future<void> addProfile([BuildContext? anchor]) async {
     final data = [
@@ -743,6 +816,9 @@ class _ShellState extends State<Shell> {
       onNative: (destination) =>
           unawaited(action('native', {'destination': destination})),
       onRepository: () => action('repository'),
+      peerEnabled: _peerVolunteer != null,
+      peerVpnRunning: state['running'] == true && state['stopping'] != true,
+      onPeerChange: _setPeer,
     ),
   );
 }
@@ -793,445 +869,6 @@ class _Flower extends CustomPainter {
       glyph != old.glyph ||
       active != old.active ||
       curves != old.curves;
-}
-
-class ServersScreen extends StatefulWidget {
-  const ServersScreen({super.key});
-  @override
-  State<ServersScreen> createState() => _ServersScreenState();
-}
-
-class _ServersScreenState extends State<ServersScreen> {
-  List<Map<String, dynamic>> groups = const [];
-  String? activeGroupId;
-  bool loading = true;
-  String? error;
-  final nameCtrl = TextEditingController();
-  final hostCtrl = TextEditingController();
-  final portCtrl = TextEditingController(text: '22');
-  final loginCtrl = TextEditingController(text: 'root');
-  final durationCtrl = TextEditingController(text: '0');
-  String? editingId;
-  bool showForm = false;
-
-  @override
-  void initState() {
-    super.initState();
-    loadServers();
-  }
-
-  @override
-  void dispose() {
-    nameCtrl.dispose();
-    hostCtrl.dispose();
-    portCtrl.dispose();
-    loginCtrl.dispose();
-    durationCtrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> loadServers() async {
-    try {
-      final result = await fetch('servers');
-      if (!mounted) return;
-      setState(() {
-        groups = (result['groups'] as List? ?? const [])
-            .cast<Map>()
-            .map<Map<String, dynamic>>((e) => Map<String, dynamic>.from(e))
-            .toList();
-        activeGroupId = result['activeGroupId'] as String?;
-        loading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        error = e.toString();
-        loading = false;
-      });
-    }
-  }
-
-  void _startEdit({String? id, Map<String, dynamic>? g}) {
-    editingId = id;
-    nameCtrl.text = g?['name'] ?? '';
-    hostCtrl.text = g?['host'] ?? '';
-    portCtrl.text = (g?['port'] ?? 22).toString();
-    loginCtrl.text = g?['login'] ?? 'root';
-    durationCtrl.text = (g?['duration'] ?? 0).toString();
-    setState(() => showForm = true);
-  }
-
-  void _cancelForm() {
-    editingId = null;
-    nameCtrl.clear();
-    hostCtrl.clear();
-    portCtrl.text = '22';
-    loginCtrl.text = 'root';
-    durationCtrl.text = '0';
-    setState(() => showForm = false);
-  }
-
-  Future<void> _saveGroup() async {
-    final name = nameCtrl.text.trim();
-    if (name.isEmpty) return;
-    final host = hostCtrl.text.trim();
-    if (host.isEmpty) return;
-    final port = int.tryParse(portCtrl.text.trim()) ?? 22;
-    final login = loginCtrl.text.trim().isEmpty ? 'root' : loginCtrl.text.trim();
-    final duration = int.tryParse(durationCtrl.text.trim()) ?? 0;
-
-    try {
-      await android.invokeMethod<void>('saveServerGroup', {
-        'id': editingId,
-        'name': name,
-        'host': host,
-        'port': port,
-        'login': login,
-        'duration': duration,
-        'active': true,
-      });
-      if (mounted) {
-        _cancelForm();
-        await loadServers();
-      }
-    } on PlatformException catch (e) {
-      if (mounted)
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.message ?? 'Ошибка сохранения')),
-        );
-    }
-  }
-
-  Future<void> _deleteGroup(String id) async {
-    try {
-      await android.invokeMethod<void>('deleteServerGroup', {'id': id});
-      if (mounted) await loadServers();
-    } on PlatformException catch (e) {
-      if (mounted)
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.message ?? 'Ошибка удаления')),
-        );
-    }
-  }
-
-  Future<void> _selectGroup(String id) async {
-    try {
-      await android.invokeMethod<void>('selectServerGroup', {'id': id});
-      if (mounted) await loadServers();
-    } on PlatformException catch (e) {
-      if (mounted)
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.message ?? 'Ошибка выбора')),
-        );
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = CsqttColors.of(context);
-    return Column(
-      children: [
-        // Top bar: server selection + panel button
-        CsqttPanel(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                spacing: 10,
-                children: [
-                  Expanded(
-                    child: DropdownButtonFormField<String>(
-                      value: activeGroupId,
-                      items: groups
-                          .where((g) => g['active'] == true)
-                          .map((g) => DropdownMenuItem(
-                            value: g['id'] as String?,
-                            child: Text(
-                              g['name'] as String? ?? 'Без имени',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ))
-                          .toList(),
-                      onChanged: (id) {
-                        if (id != null) _selectGroup(id);
-                      },
-                      decoration: const InputDecoration(
-                        labelText: 'Активный сервер',
-                        border: OutlineInputBorder(borderSide: BorderSide.none),
-                        filled: true,
-                        fillColor: Colors.transparent,
-                        contentPadding: EdgeInsets.zero,
-                      ),
-                    ),
-                  ),
-                  FrostButton(
-                    height: 40,
-                    radius: 12,
-                    onTap: () => action('native', {'destination': 'deploy'}),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.dashboard, size: 18),
-                        SizedBox(width: 6),
-                        Text('Панель'),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        // Groups list
-        Expanded(
-          child: loading
-              ? const Center(child: CircularProgressIndicator())
-              : error != null
-              ? Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(error!),
-                      const SizedBox(height: 12),
-                      FrostButton(
-                        height: 40,
-                        radius: 12,
-                        onTap: loadServers,
-                        child: const Text('Повторить'),
-                      ),
-                    ],
-                  ),
-                )
-              : groups.isEmpty
-              ? Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Text('Нет серверов',
-                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-                      const SizedBox(height: 8),
-                      const Text('Добавьте первый сервер',
-                          style: TextStyle(fontSize: 14, color: Colors.grey)),
-                      const SizedBox(height: 24),
-                      FrostButton(
-                        height: 44,
-                        radius: 14,
-                        color: colors.accent,
-                        onTap: () => setState(() => showForm = true),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.add, size: 20),
-                            SizedBox(width: 8),
-                            Text('Добавить сервер'),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                )
-              : ListView.separated(
-                  itemCount: groups.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 8),
-                  itemBuilder: (context, i) {
-                    final g = groups[i];
-                    final isActive = g['active'] == true;
-                    return CsqttPanel(
-                      radius: 12,
-                      padding: const EdgeInsets.all(14),
-                      onTap: () => _selectGroup(g['id'] as String),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            spacing: 10,
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  g['name'] as String? ?? 'Без имени',
-                                  style: const TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                              ),
-                              if (isActive)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8, vertical: 4),
-                                  decoration: BoxDecoration(
-                                    color: colors.accent.withValues(alpha: .2),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: const Text(
-                                    'АКТИВНЫЙ',
-                                    style: TextStyle(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w800,
-                                      color: Colors.green,
-                                    ),
-                                  ),
-                                ),
-                              IconButton(
-                                icon: const Icon(Icons.edit, size: 18),
-                                onPressed: () => _startEdit(id: g['id'] as String, g: g),
-                              ),
-                              IconButton(
-                                icon: const Icon(Icons.delete_outline, size: 18),
-                                onPressed: () => _deleteGroup(g['id'] as String),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          Row(
-                            spacing: 16,
-                            children: [
-                              _infoChip(context, '${g['host']}:${g['port']}'),
-                              _infoChip(context, g['login'] as String? ?? 'root'),
-                              _infoChip(
-                                context,
-                                (g['duration'] as int? ?? 0) == 0
-                                    ? 'Бессрочно'
-                                    : '${g['duration']} ч',
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-        ),
-        // Add/Edit form
-        if (showForm)
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: CsqttPanel(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    editingId == null ? 'Новый сервер' : 'Редактировать сервер',
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: nameCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Имя сервера',
-                      border: OutlineInputBorder(
-                        borderSide: BorderSide.none,
-                      ),
-                      filled: true,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    spacing: 10,
-                    children: [
-                      Expanded(
-                        flex: 2,
-                        child: TextField(
-                          controller: hostCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Хост',
-                            border: OutlineInputBorder(
-                              borderSide: BorderSide.none,
-                            ),
-                            filled: true,
-                          ),
-                        ),
-                      ),
-                      Expanded(
-                        child: TextField(
-                          controller: portCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Порт',
-                            border: OutlineInputBorder(
-                              borderSide: BorderSide.none,
-                            ),
-                            filled: true,
-                          ),
-                          keyboardType: TextInputType.number,
-                        ),
-                      ),
-                      Expanded(
-                        child: TextField(
-                          controller: loginCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Логин',
-                            border: OutlineInputBorder(
-                              borderSide: BorderSide.none,
-                            ),
-                            filled: true,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    spacing: 10,
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: durationCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Длительность (ч, 0 = бессрочно)',
-                            border: OutlineInputBorder(
-                              borderSide: BorderSide.none,
-                            ),
-                            filled: true,
-                          ),
-                          keyboardType: TextInputType.number,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      FrostButton(
-                        height: 48,
-                        radius: 12,
-                        color: colors.accent,
-                        onTap: _saveGroup,
-                        child: const Text('Сохранить',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 14,
-                            )),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  FrostButton(
-                    height: 40,
-                    radius: 12,
-                    onTap: _cancelForm,
-                    child: const Text('Отмена'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-
-  Widget _infoChip(String text) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: colors.surface.withValues(alpha: .3),
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Text(text, style: const TextStyle(fontSize: 12)),
-    );
-  }
 }
 
 class DeployScreen extends StatefulWidget {

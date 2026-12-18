@@ -2,12 +2,14 @@ import 'package:csqtt_flutter/main.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   final nativeDestinations = <Object?>[];
   setUp(() {
+    SharedPreferences.setMockInitialValues({'peer_consent_notice_v1': true});
     nativeDestinations.clear();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(android, (call) async {
@@ -63,6 +65,24 @@ void main() {
         return null;
       });
     }
+  });
+
+  testWidgets('expands profiles inline without opening a dialog', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const CsqttApp());
+    await tester.pumpAndSettle();
+    final inlineProfiles = find.byKey(const ValueKey('inlineProfiles'));
+    expect(inlineProfiles, findsNothing);
+    await tester.tap(find.text('Мой профиль'));
+    await tester.pumpAndSettle();
+    expect(inlineProfiles, findsOneWidget);
+    expect(find.byType(Dialog), findsNothing);
+    expect(find.text('Добавить профиль'), findsOneWidget);
+    await tester.tap(find.text('Мой профиль').first);
+    await tester.pumpAndSettle();
+    expect(inlineProfiles, findsNothing);
+    expect(nativeDestinations, isEmpty);
   });
 
   testWidgets('keeps statistics above a grouped log row', (tester) async {

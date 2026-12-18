@@ -582,6 +582,23 @@ private val DEPLOY_LAST_INSPECTION_PANEL = booleanPreferencesKey("deploy_last_in
             sshCertificate = readSecret(prefs, SSH_CERTIFICATE_ENCRYPTED, SSH_CERTIFICATE, profile),
         )
     }.onIo()
+    /** Deploy metadata for the Flutter panel list. Never reads or returns passwords. */
+    internal val deployedPanelServers: Flow<List<Map<String, Any>>> = dataStore.data.map { prefs ->
+        (CsqttConstants.Profiles.MIN_INDEX..CsqttConstants.Profiles.MAX_INDEX).mapNotNull { slot ->
+            val host = prefs[getProfileKey(DEPLOY_IP, slot)].orEmpty().trim()
+            if (host.isBlank()) return@mapNotNull null
+            mapOf(
+                "id" to "deploy-$slot",
+                "name" to (prefs[getProfileKey(DEPLOY_SERVER_NAME, slot)].orEmpty().ifBlank { host }),
+                "host" to host,
+                "port" to (prefs[getProfileKey(SERVER_WEB_PORT, slot)] ?: CsqttConstants.Network.DEFAULT_SERVER_WEB_PORT),
+                "path" to prefs[getProfileKey(DEPLOY_SECRET_PATH_UUID, slot)].orEmpty(),
+                "configured" to (prefs[getProfileKey(DEPLOY_SERVER_CONFIGURED, slot)] == true),
+                "user" to prefs[getProfileKey(DEPLOY_WEB_LOGIN, slot)].orEmpty(),
+            )
+        }
+    }.onIo()
+
     internal val tunnelAuthSnapshot: Flow<TunnelAuthSnapshot> = dataStore.data.map { prefs ->
         val profile = prefs[ACTIVE_PROFILE] ?: 0
         val connectionPassword = readConnectionPasswordState(prefs, profile)

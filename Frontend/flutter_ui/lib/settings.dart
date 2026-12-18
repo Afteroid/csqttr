@@ -1,8 +1,6 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:path_provider/path_provider.dart';
 
 import 'components.dart';
 import 'glass.dart';
@@ -24,6 +22,9 @@ class SettingsScreen extends StatelessWidget {
     required this.onNative,
     required this.onRepository,
     required this.tunnelBusy,
+    this.peerEnabled = false,
+    this.peerVpnRunning = false,
+    this.onPeerChange,
   });
 
   final Map<Object?, Object?> data;
@@ -31,6 +32,8 @@ class SettingsScreen extends StatelessWidget {
   final ValueChanged<String> onNative;
   final VoidCallback onRepository;
   final bool tunnelBusy;
+  final bool peerEnabled, peerVpnRunning;
+  final ValueChanged<bool>? onPeerChange;
 
   @override
   Widget build(BuildContext context) {
@@ -107,6 +110,24 @@ class SettingsScreen extends StatelessWidget {
                 ],
               ),
             ),
+            if (onPeerChange != null) ...[
+              _section(context, 'P2P'),
+              CsqttPanel(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: SwitchListTile(
+                  value: peerEnabled,
+                  onChanged: onPeerChange,
+                  title: const Text('Делиться соединением'),
+                  subtitle: Text(
+                    !peerEnabled
+                        ? 'Выкл. Устройство не публикуется в сети.'
+                        : peerVpnRunning
+                        ? 'Разрешено только для указанной панели.'
+                        : 'Ожидает подключения CSQTTR VPN.',
+                  ),
+                ),
+              ),
+            ],
             _section(context, 'Подключение'),
             Row(
               spacing: 8,
@@ -153,7 +174,7 @@ class SettingsScreen extends StatelessWidget {
               _action(
                 'VK авторизация',
                 data['vkAuthorized'] == true ? 'Аккаунты' : 'Войти',
-                'vk',
+                () => onNative('vk'),
               ),
             _option(
               context,
@@ -210,15 +231,13 @@ class SettingsScreen extends StatelessWidget {
               _action(
                 'Привязка MAX',
                 'Настроить',
-                'max_binding',
-                onTap: () => showMaxBinding(context),
+                () => showMaxBinding(context),
               ),
             if (data['participant'] != true)
               _action(
                 'TURN подсети',
                 'Настроить',
-                'turn',
-                onTap: () => showTurnSettings(context),
+                () => showTurnSettings(context),
               ),
             _option(context, 'Отпечаток', 'fingerprint', const {
               'chrome': 'Chrome',
@@ -243,19 +262,12 @@ class SettingsScreen extends StatelessWidget {
               'dark': 'Тёмная',
               'light': 'Светлая',
             }, fallback: 'Светлая'),
-            _action('Импорт и экспорт', 'Открыть', 'settings'),
-            _action('О проекте', null, 'about'),
-            _action(
-              'Доп. ссылки',
-              null,
-              'links',
-              onTap: () => showCommunityLinks(context),
-            ),
+            _action('Импорт и экспорт', 'Открыть', () => onNative('settings')),
+            _action('О проекте', null, () => onNative('about')),
+            _action('Доп. ссылки', null, () => showCommunityLinks(context)),
             Padding(
               padding: const EdgeInsets.only(top: 32),
-              child: Center(
-                child: _LuminescqEasterEgg(colors: colors),
-              ),
+              child: Center(child: _LuminescqEasterEgg(colors: colors)),
             ),
           ],
         ),
@@ -293,14 +305,9 @@ class SettingsScreen extends StatelessWidget {
     ),
   );
 
-  Widget _action(
-    String title,
-    String? action,
-    String destination, {
-    VoidCallback? onTap,
-  }) => _Row(
+  Widget _action(String title, String? action, VoidCallback onTap) => _Row(
     title: title,
-    onTap: onTap ?? () => onNative(destination),
+    onTap: onTap,
     trailing: Builder(
       builder: (context) => Row(
         mainAxisSize: MainAxisSize.min,
@@ -554,11 +561,11 @@ class _LuminescqEasterEggState extends State<_LuminescqEasterEgg> {
     try {
       // Copy assets from UI_TEST to app's files directory
       await _copyTestAssets();
-      
+
       // Mark that assets have been swapped
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_ASSETS_SWAPPED_KEY, true);
-      
+
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -583,7 +590,9 @@ class _LuminescqEasterEggState extends State<_LuminescqEasterEgg> {
     // Get the UI_TEST assets directory (relative to the project)
     // In a real app, we'd need to bundle these assets or download them
     // For now, we'll use the method channel to trigger native copy
-    await _android.invokeMethod<void>('swapAssets', {});
+    await const MethodChannel(
+      'csqtt/android',
+    ).invokeMethod<void>('swapAssets', {});
   }
 
   @override
@@ -592,9 +601,13 @@ class _LuminescqEasterEggState extends State<_LuminescqEasterEgg> {
       onTap: _incrementClick,
       behavior: HitTestBehavior.opaque,
       child: Text(
-        _activated ? '🎉 design by luminescq (activated!)' : 'design by luminescq',
+        _activated
+            ? '🎉 design by luminescq (activated!)'
+            : 'design by luminescq',
         style: TextStyle(
-          color: _activated ? widget.colors.contrast : widget.colors.textSecondary,
+          color: _activated
+              ? widget.colors.contrast
+              : widget.colors.textSecondary,
           fontSize: 11,
           fontWeight: _activated ? FontWeight.w800 : FontWeight.normal,
         ),

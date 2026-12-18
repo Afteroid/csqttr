@@ -59,6 +59,8 @@ struct CreateClientRequest {
     local_port: Option<u16>,
     #[serde(default)]
     group_id: Option<String>,
+    #[serde(default)]
+    preserve_expiry: bool,
 }
 
 fn validate_workers(workers: Option<u32>) -> Result<Option<u32>, &'static str> {
@@ -1964,11 +1966,13 @@ async fn client_update(
             let local_port = request.local_port.unwrap_or(0);
 
             entry.name = client_name;
-            entry.expires_at = if request.days == 0 {
-                0
-            } else {
-                now().saturating_add(request.days.saturating_mul(86400))
-            };
+            if !request.preserve_expiry {
+                entry.expires_at = if request.days == 0 {
+                    0
+                } else {
+                    now().saturating_add(request.days.saturating_mul(86400))
+                };
+            }
             entry.vk_hash = vk_hashes.clone();
             entry.vk_hashes = vk_hashes;
             entry.vk_token_enabled = request.vk_token;
@@ -5668,11 +5672,11 @@ const QRCODE_JS: &str = r##"var qrcode=function(){function i(t,r){function a(t,r
 
 const LOGIN_HTML: &str = r##"
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="ru" data-theme="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="theme-color" content="#0a0a0c">
+    <meta name="theme-color" content="#0a0a0a">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -5686,19 +5690,20 @@ const LOGIN_HTML: &str = r##"
     <title>CSQTT — Вход</title>
     <style>
         :root {
-            --bg-color: #f8fafc;
-            --surface: #ffffff;
-            --primary: #0077ff;
-            --text-main: #0f172a;
-            --text-muted: #64748b;
-            --error: #ef4444;
-            --border: #e2e8f0;
-            --glass: rgba(255, 255, 255, 0.9);
+            --bg-color: #0a0a0a;
+            --surface: #1c1c1c;
+            --primary: #656565;
+            --text-main: #f2f2f2;
+            --text-muted: #a7a7a7;
+            --error: #ff8589;
+            --border: #3b3b3b;
+            --glass: rgba(28, 28, 28, .96);
+            --accent: #d9d9d9; color-scheme: dark;
         }
 
         html { -webkit-text-size-adjust: none; text-size-adjust: none; }
         * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; }
-        body { background-color: var(--bg-color); color: var(--text-main); min-height: 100vh; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+        body { background-color: var(--bg-color); color: var(--text-main); min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px 0; }
 
         main {
             z-index: 1; width: min(420px, calc(100% - 40px)); background: var(--glass);
@@ -5712,19 +5717,33 @@ const LOGIN_HTML: &str = r##"
 
         .input-group { margin-bottom: 20px; }
         .input-group label { display: block; font-size: 13px; font-weight: 600; color: var(--text-muted); margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.05em; }
-        .input-group input, .input-group select { width: 100%; height: 52px; background: #f8fafc; border: 1px solid var(--border); border-radius: 14px; padding: 0 16px; font-size: 15px; color: var(--text-main); outline: none; transition: all 0.2s; }
-        .input-group input:focus, .input-group select:focus { border-color: var(--primary); box-shadow: 0 0 0 4px rgba(0, 119, 255, 0.1); }
+        .input-group input, .input-group select { width: 100%; height: 52px; background: #262626; border: 1px solid var(--border); border-radius: 14px; padding: 0 16px; font-size: 15px; color: var(--text-main); outline: none; transition: all 0.2s; }
+        .input-group input:focus, .input-group select:focus { border-color: var(--primary); box-shadow: 0 0 0 4px rgba(128, 128, 128, 0.1); }
 
-        button { width: 100%; height: 52px; background: var(--primary); color: white; border: none; border-radius: 14px; font-size: 16px; font-weight: 600; cursor: pointer; transition: all 0.2s; margin-top: 12px; box-shadow: 0 8px 16px rgba(0, 119, 255, 0.25); }
-        button:hover { transform: translateY(-2px); box-shadow: 0 12px 20px rgba(0, 119, 255, 0.35); }
+        button { width: 100%; height: 52px; background: var(--primary); color: white; border: none; border-radius: 14px; font-size: 16px; font-weight: 600; cursor: pointer; transition: all 0.2s; margin-top: 12px; box-shadow: 0 8px 16px rgba(128, 128, 128, 0.25); }
+        button:hover { transform: translateY(-2px); box-shadow: 0 12px 20px rgba(128, 128, 128, 0.35); }
         button:active { transform: translateY(0); }
 
         #e { min-height: 20px; color: var(--error); font-size: 14px; font-weight: 500; text-align: center; margin-top: 16px; opacity: 0; }
+
+        :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 3px;
+        }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+        }
+
+        body { background-image: radial-gradient(ellipse at 50% 0%, #232323, transparent 70%); }
+        main { padding: clamp(24px, 8vw, 42px); box-shadow: 0 16px 55px #0008; }
+        .login-brand { color: #bfbfbf; font-size: 13px; font-weight: 700; text-align: center; letter-spacing: .12em; margin-bottom: 10px; }
+        h1 { margin-bottom: 28px; }
     </style>
 </head>
 <body>
     <main>
-        <h1>Вход</h1>
+        <p class="login-brand">CSQTTR</p>
+        <h1>Вход в панель</h1>
         <form id="f">
             <div class="input-group">
                 <label for="u">Пользователь</label>
@@ -5787,7 +5806,7 @@ const CLIENT_SUB_HTML: &str = r##"<!DOCTYPE html>
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="theme-color" content="#0a0a0c">
+    <meta name="theme-color" content="#0a0a0a">
     <link rel="icon" type="image/svg+xml" href="/pwa-icon.svg">
     <link rel="apple-touch-icon" href="/pwa-icon.svg">
     <meta property="og:title" content="CSQTT">
@@ -5797,14 +5816,15 @@ const CLIENT_SUB_HTML: &str = r##"<!DOCTYPE html>
     <script src="/qrcode.min.js"></script>
     <style>
         :root {
-            --bg: #0a0a0c;
-            --surface: #141418;
-            --surface-hover: #1c1c22;
-            --border: #27272a;
-            --text-main: #f4f4f5;
-            --text-muted: #a1a1aa;
-            --primary: #3b82f6;
-            --primary-hover: #2563eb;
+            --bg: #0a0a0a;
+            --surface: #1c1c1c;
+            --surface-hover: #292929;
+            --border: #3b3b3b;
+            --text-main: #f2f2f2;
+            --text-muted: #a7a7a7;
+            --primary: #656565;
+            --primary-hover: #707070;
+            --accent: #d9d9d9; color-scheme: dark;
         }
         * { box-sizing: border-box; margin: 0; padding: 0; }
         body {
@@ -5919,13 +5939,21 @@ const CLIENT_SUB_HTML: &str = r##"<!DOCTYPE html>
             transform: translateX(-50%) translateY(0);
             opacity: 1;
         }
+
+        :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 3px;
+        }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+        }
     </style>
 </head>
 <body>
     <dialog id="qrDlg" style="max-width: 440px; width: min(440px, calc(100% - 24px)); text-align: center;" open="">
         <div class="dlg-header" style="justify-content: center;">
             <div style="display: flex; align-items: center; gap: 8px;">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <rect x="3" y="3" width="7" height="7"></rect>
                     <rect x="14" y="3" width="7" height="7"></rect>
                     <rect x="14" y="14" width="7" height="7"></rect>
@@ -6020,7 +6048,7 @@ const GROUP_SUB_HTML: &str = r##"<!DOCTYPE html>
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="theme-color" content="#0a0a0c">
+    <meta name="theme-color" content="#0a0a0a">
     <link rel="icon" type="image/svg+xml" href="/pwa-icon.svg">
     <link rel="apple-touch-icon" href="/pwa-icon.svg">
     <meta property="og:title" content="CSQTT">
@@ -6029,14 +6057,15 @@ const GROUP_SUB_HTML: &str = r##"<!DOCTYPE html>
     <script src="/qrcode.min.js"></script>
     <style>
         :root {
-            --bg: #0a0a0c;
-            --surface: #141418;
-            --surface-hover: #1c1c22;
-            --border: #27272a;
-            --text-main: #f4f4f5;
-            --text-muted: #a1a1aa;
-            --primary: #3b82f6;
-            --primary-hover: #2563eb;
+            --bg: #0a0a0a;
+            --surface: #1c1c1c;
+            --surface-hover: #292929;
+            --border: #3b3b3b;
+            --text-main: #f2f2f2;
+            --text-muted: #a7a7a7;
+            --primary: #656565;
+            --primary-hover: #707070;
+            --accent: #d9d9d9; color-scheme: dark;
         }
         * { box-sizing: border-box; margin: 0; padding: 0; }
         body {
@@ -6076,9 +6105,9 @@ const GROUP_SUB_HTML: &str = r##"<!DOCTYPE html>
             color: var(--text-main);
         }
         .badge {
-            background: rgba(59, 130, 246, 0.15);
-            color: var(--primary);
-            border: 1px solid rgba(59, 130, 246, 0.3);
+            background: rgba(128, 128, 128, 0.15);
+            color: var(--accent);
+            border: 1px solid rgba(128, 128, 128, 0.3);
             border-radius: 9999px;
             padding: 4px 12px;
             font-size: 13px;
@@ -6123,7 +6152,7 @@ const GROUP_SUB_HTML: &str = r##"<!DOCTYPE html>
         }
         .client-card:hover {
             transform: translateY(-2px);
-            border-color: rgba(59, 130, 246, 0.4);
+            border-color: rgba(128, 128, 128, 0.4);
         }
         .client-card-header {
             width: 100%;
@@ -6198,13 +6227,13 @@ const GROUP_SUB_HTML: &str = r##"<!DOCTYPE html>
             align-items: center;
             justify-content: center;
             flex-shrink: 0;
-            background: #27272a;
-            border: 1px solid #3f3f46;
+            background: #3b3b3b;
+            border: 1px solid #444444;
             color: #ffffff;
             border-radius: 8px;
         }
         .btn-copy:hover {
-            background: #3f3f46;
+            background: #444444;
         }
         .btn-primary {
             background: var(--primary);
@@ -6251,12 +6280,20 @@ const GROUP_SUB_HTML: &str = r##"<!DOCTYPE html>
             transform: translateX(-50%) translateY(0);
             opacity: 1;
         }
+
+        :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 3px;
+        }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+        }
     </style>
 </head>
 <body>
     <header class="header-bar">
         <div class="header-left">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <circle cx="12" cy="7" r="3.5"></circle>
                 <path d="M6 21v-2a4 4 0 0 1 8 0v2"></path>
                 <path d="M5.5 10a3 3 0 0 1 0-6"></path>
@@ -6333,7 +6370,7 @@ const GROUP_SUB_HTML: &str = r##"<!DOCTYPE html>
                 html += `
                 <div class="client-card">
                     <div class="client-card-header">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path>
                             <circle cx="12" cy="7" r="4"></circle>
                         </svg>
@@ -6372,11 +6409,11 @@ const GROUP_SUB_HTML: &str = r##"<!DOCTYPE html>
 "##;
 
 const GROUP_ADMIN_HTML: &str = r##"<!DOCTYPE html>
-<html lang="ru">
+<html lang="ru" data-theme="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="theme-color" content="#0a0a0c">
+    <meta name="theme-color" content="#0a0a0a">
     <link rel="icon" type="image/svg+xml" href="/pwa-icon.svg">
     <link rel="apple-touch-icon" href="/pwa-icon.svg">
     <meta property="og:title" content="CSQTT">
@@ -6386,29 +6423,31 @@ const GROUP_ADMIN_HTML: &str = r##"<!DOCTYPE html>
     <script src="/qrcode.min.js"></script>
     <style>
         :root {
-            --bg-color: #f8fafc;
+            --bg-color: #f2f2f2;
             --surface: #ffffff;
-            --surface-hover: #f1f5f9;
-            --primary: #0077ff;
-            --primary-hover: #0060cc;
-            --text-main: #0f172a;
-            --text-muted: #64748b;
-            --border: #e2e8f0;
+            --surface-hover: #e6e6e6;
+            --primary: #363636;
+            --primary-hover: #202020;
+            --text-main: #0a0a0a;
+            --text-muted: #555555;
+            --border: #d9d9d9;
             --danger: #ef4444;
             --success: #10b981;
-            --icon-bg: rgba(0, 119, 255, 0.1);
+            --icon-bg: rgba(32, 32, 32, .08);
+            --accent: #303030; color-scheme: light;
         }
 
         [data-theme="dark"] {
-            --bg-color: #000000;
-            --surface: #0a0a0c;
-            --surface-hover: #161619;
-            --text-main: #f4f4f5;
-            --text-muted: #9ca3af;
-            --border: #1f1f23;
+            --bg-color: #0a0a0a;
+            --surface: #1c1c1c;
+            --surface-hover: #292929;
+            --text-main: #f2f2f2;
+            --text-muted: #a7a7a7;
+            --border: #3b3b3b;
             --danger: #ef4444;
             --success: #10b981;
-            --icon-bg: rgba(0, 119, 255, 0.15);
+            --icon-bg: rgba(220, 220, 220, .10);
+            --primary: #656565; --primary-hover: #707070; --accent: #d9d9d9; color-scheme: dark;
         }
 
         * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; }
@@ -6473,7 +6512,7 @@ const GROUP_ADMIN_HTML: &str = r##"<!DOCTYPE html>
         }
         .badge.active { background: rgba(16, 185, 129, 0.12); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.25); }
         .badge.inactive { background: rgba(239, 68, 68, 0.12); color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.25); }
-        .badge.admin { background: var(--icon-bg); color: var(--primary); border: 1px solid rgba(0, 119, 255, 0.25); }
+        .badge.admin { background: var(--icon-bg); color: var(--accent); border: 1px solid rgba(128, 128, 128, 0.25); }
         .group-dlg-actions {
             display: flex;
             flex-wrap: wrap;
@@ -6590,7 +6629,7 @@ const GROUP_ADMIN_HTML: &str = r##"<!DOCTYPE html>
         .client-card-value { color: var(--text-main); font-weight: 500; }
         .client-pw {
             font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-            color: var(--primary);
+            color: var(--accent);
             font-weight: 600;
             background: var(--icon-bg);
             padding: 2px 6px;
@@ -6617,7 +6656,7 @@ const GROUP_ADMIN_HTML: &str = r##"<!DOCTYPE html>
         .client-sub-btn:hover {
             background: var(--surface-hover) !important;
             border-color: var(--primary) !important;
-            color: var(--primary) !important;
+            color: var(--accent) !important;
         }
         [data-theme="dark"] .client-sub-btn {
             border-color: rgba(255, 255, 255, 0.25) !important;
@@ -6625,7 +6664,7 @@ const GROUP_ADMIN_HTML: &str = r##"<!DOCTYPE html>
         }
         [data-theme="dark"] .client-sub-btn:hover {
             border-color: var(--primary) !important;
-            color: var(--primary) !important;
+            color: var(--accent) !important;
             background: rgba(255, 255, 255, 0.05) !important;
         }
         .hub-bulk-panel {
@@ -6739,7 +6778,7 @@ const GROUP_ADMIN_HTML: &str = r##"<!DOCTYPE html>
         .hub-search-input:focus {
             border-color: var(--primary);
             background: var(--surface-hover);
-            box-shadow: 0 0 0 2px rgba(0, 119, 255, 0.15);
+            box-shadow: 0 0 0 2px rgba(128, 128, 128, 0.15);
         }
         dialog {
             background: var(--surface);
@@ -6887,6 +6926,14 @@ const GROUP_ADMIN_HTML: &str = r##"<!DOCTYPE html>
                 height: 38px;
                 font-size: 13px;
             }
+        }
+
+        :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 3px;
+        }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
         }
     </style>
 </head>
@@ -7061,8 +7108,8 @@ const GROUP_ADMIN_HTML: &str = r##"<!DOCTYPE html>
             document.documentElement.setAttribute('data-theme', isDark ? 'light' : 'dark');
             localStorage.setItem('csqtt-theme', isDark ? 'light' : 'dark');
         }
-        if (localStorage.getItem('csqtt-theme') === 'dark') {
-            document.documentElement.setAttribute('data-theme', 'dark');
+        if (localStorage.getItem('csqtt-theme') === 'light') {
+            document.documentElement.setAttribute('data-theme', 'light');
         }
 
         const adminUuid = window.location.pathname.split('/').filter(Boolean)[0];
@@ -7180,7 +7227,7 @@ const GROUP_ADMIN_HTML: &str = r##"<!DOCTYPE html>
                 <div class="client-card" onclick="openEditModal('${esc(c.password)}')">
                     <div class="client-card-header">
                         <div class="client-card-title">
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--primary); flex-shrink: 0;"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent); flex-shrink: 0;"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
                             <span>${esc(c.name || 'Клиент')}</span>
                         </div>
                         <span class="badge ${c.active ? 'active' : 'inactive'}">${c.active ? 'Участник' : 'Неактивно'}</span>
@@ -7673,10 +7720,10 @@ const GROUP_ADMIN_HTML: &str = r##"<!DOCTYPE html>
                     <div style="display: flex; gap: 8px; align-items: center;">
                         <input readonly value="${esc(link)}" style="flex: 1; height: 40px; font-size: 12px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; padding: 0 10px; background: var(--surface-hover); color: var(--text-muted); border-radius: 8px;" onclick="this.select()">
                         <button class="btn btn-ghost" style="height: 40px; width: 44px; padding: 0; display: flex; align-items: center; justify-content: center; flex-shrink: 0; border: 1px solid var(--border); border-radius: 8px;" onclick="copyHubClientLink('${esc(c.password)}', this)" title="Копировать ссылку">
-                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--primary);"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent);"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
                         </button>
                         <button class="btn btn-ghost" style="height: 40px; width: 44px; padding: 0; display: flex; align-items: center; justify-content: center; flex-shrink: 0; border: 1px solid var(--border); border-radius: 8px;" onclick="openQrModalForClient('${esc(c.password)}')" title="QR-код">
-                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--primary);"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect><path d="M7 7h.01M17 7h.01M7 17h.01M17 17h.01"></path></svg>
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent);"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect><path d="M7 7h.01M17 7h.01M7 17h.01M17 17h.01"></path></svg>
                         </button>
                     </div>
                 </div>
@@ -7905,11 +7952,11 @@ const GROUP_ADMIN_HTML: &str = r##"<!DOCTYPE html>
 
 const PANEL_HTML: &str = r##"
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="ru" data-theme="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="theme-color" content="#0a0a0c">
+    <meta name="theme-color" content="#0a0a0a">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -7924,29 +7971,31 @@ const PANEL_HTML: &str = r##"
     <script src="/qrcode.min.js"></script>
     <style>
         :root {
-            --bg-color: #f8fafc;
+            --bg-color: #f2f2f2;
             --surface: #ffffff;
-            --surface-hover: #f1f5f9;
-            --primary: #0077ff;
-            --primary-hover: #0060cc;
-            --text-main: #0f172a;
-            --text-muted: #64748b;
-            --border: #e2e8f0;
-            --glass: rgba(255, 255, 255, 0.9);
-            --icon-bg: rgba(0, 119, 255, 0.1);
-            --header-glass: rgba(255, 255, 255, 0.8);
+            --surface-hover: #e6e6e6;
+            --primary: #363636;
+            --primary-hover: #202020;
+            --text-main: #0a0a0a;
+            --text-muted: #555555;
+            --border: #d9d9d9;
+            --glass: rgba(255, 255, 255, .92);
+            --icon-bg: rgba(32, 32, 32, .08);
+            --header-glass: rgba(242, 242, 242, .95);
+            --accent: #303030; color-scheme: light;
         }
 
         [data-theme="dark"] {
-            --bg-color: #000000;
-            --surface: #0a0a0c;
-            --surface-hover: #161619;
-            --text-main: #f4f4f5;
-            --text-muted: #9ca3af;
-            --border: #1f1f23;
-            --glass: rgba(10, 10, 12, 0.85);
-            --header-glass: rgba(0, 0, 0, 0.8);
-            --icon-bg: rgba(0, 119, 255, 0.15);
+            --bg-color: #0a0a0a;
+            --surface: #1c1c1c;
+            --surface-hover: #292929;
+            --text-main: #f2f2f2;
+            --text-muted: #a7a7a7;
+            --border: #3b3b3b;
+            --glass: rgba(28, 28, 28, .96);
+            --header-glass: rgba(16, 16, 16, .94);
+            --icon-bg: rgba(220, 220, 220, .10);
+            --primary: #656565; --primary-hover: #707070; --accent: #d9d9d9; color-scheme: dark;
         }
 
         html { -webkit-text-size-adjust: none; text-size-adjust: none; }
@@ -7998,8 +8047,8 @@ const PANEL_HTML: &str = r##"
 
         .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 20px; font-size: 14px; font-weight: 600; border-radius: 12px; border: none; cursor: pointer; transition: all 0.2s; outline: none; }
         .btn:active { transform: scale(0.96); }
-        .btn-primary { background: var(--primary); color: #fff; box-shadow: 0 4px 12px rgba(0, 119, 255, 0.25); }
-        .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 6px 16px rgba(0, 119, 255, 0.35); }
+        .btn-primary { background: var(--primary); color: #fff; box-shadow: 0 4px 12px rgba(128, 128, 128, 0.25); }
+        .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 6px 16px rgba(128, 128, 128, 0.35); }
         .btn:disabled { cursor: not-allowed; opacity: 0.42; transform: none !important; box-shadow: none; }
         .btn.save-success { background: #10b981; opacity: 1; }
         .btn-ghost { background: transparent; color: var(--text-muted); }
@@ -8029,7 +8078,7 @@ const PANEL_HTML: &str = r##"
             transform: scale(0.96);
         }
         .btn-api svg {
-            color: var(--primary);
+            color: var(--accent);
         }
 
         .api-card {
@@ -8059,7 +8108,7 @@ const PANEL_HTML: &str = r##"
             letter-spacing: 0.04em;
         }
         .api-method.get { background: rgba(16, 185, 129, 0.15); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.3); }
-        .api-method.post { background: rgba(0, 119, 255, 0.15); color: var(--primary); border: 1px solid rgba(0, 119, 255, 0.3); }
+        .api-method.post { background: rgba(128, 128, 128, 0.15); color: var(--accent); border: 1px solid rgba(128, 128, 128, 0.3); }
         .api-method.put { background: rgba(245, 158, 11, 0.15); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.3); }
         .api-method.delete { background: rgba(239, 68, 68, 0.15); color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.3); }
         .api-path { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-weight: 600; color: var(--text-main); }
@@ -8111,7 +8160,7 @@ const PANEL_HTML: &str = r##"
         .api-tab-btn.active {
             background: var(--primary);
             color: #ffffff;
-            box-shadow: 0 4px 12px rgba(0, 119, 255, 0.25);
+            box-shadow: 0 4px 12px rgba(128, 128, 128, 0.25);
         }
         .api-curl-copy-btn {
             padding: 3px 8px;
@@ -8135,7 +8184,7 @@ const PANEL_HTML: &str = r##"
         .stat-card { padding: 24px; display: flex; flex-direction: column; gap: 12px; position: relative; overflow: hidden; }
         .stat-card::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px; background: var(--primary); opacity: 0.8; }
         .stat-header { display: flex; align-items: center; justify-content: space-between; }
-        .stat-icon { width: 40px; height: 40px; border-radius: 12px; background: var(--icon-bg); color: var(--primary); display: grid; place-items: center; }
+        .stat-icon { width: 40px; height: 40px; border-radius: 12px; background: var(--icon-bg); color: var(--accent); display: grid; place-items: center; }
         .stat-icon svg { width: 20px; height: 20px; fill: currentColor; stroke: currentColor; }
         .stat-label { font-size: 13px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; }
         .stat-value { font-size: 28px; font-weight: 700; color: var(--text-main); line-height: 1.1; }
@@ -8150,22 +8199,22 @@ const PANEL_HTML: &str = r##"
         .tabs { display: inline-flex; background: var(--surface); border: 1px solid var(--border); padding: 4px; border-radius: 14px; gap: 4px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05); }
         .tab-btn { background: transparent; border: none; color: var(--text-muted); padding: 8px 20px; font-size: 14px; font-weight: 600; border-radius: 10px; cursor: pointer; display: flex; align-items: center; gap: 8px; outline: none; white-space: nowrap; }
         .tab-btn:hover { color: var(--text-main); }
-        .tab-btn.active { background: var(--primary); color: #ffffff; box-shadow: 0 4px 12px rgba(0, 119, 255, 0.2); }
+        .tab-btn.active { background: var(--primary); color: #ffffff; box-shadow: 0 4px 12px rgba(128, 128, 128, 0.2); }
 
         .section-header { display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 16px; }
         .clients-toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
-        .clients-tb-links-btn { color: var(--primary); border: 1px solid rgba(0, 119, 255, 0.4); white-space: nowrap; flex-shrink: 0; order: 1; }
+        .clients-tb-links-btn { color: var(--accent); border: 1px solid rgba(128, 128, 128, 0.4); white-space: nowrap; flex-shrink: 0; order: 1; }
         .panel-search-wrapper { flex: 1 1 240px; max-width: 440px; min-width: 180px; position: relative; order: 2; }
         .panel-search-input { width: 100%; height: 38px; padding: 0 32px 0 34px; border-radius: 9px; background: var(--surface); border: 1px solid var(--border); color: var(--text-main); font-size: 13px; outline: none; transition: border-color 0.2s, background 0.2s, box-shadow 0.2s; }
         .panel-search-input::placeholder { color: var(--text-muted); opacity: 0.8; }
-        .panel-search-input:focus { border-color: var(--primary); background: var(--surface-hover); box-shadow: 0 0 0 2px rgba(0, 119, 255, 0.15); }
+        .panel-search-input:focus { border-color: var(--primary); background: var(--surface-hover); box-shadow: 0 0 0 2px rgba(128, 128, 128, 0.15); }
         .clients-tb-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; order: 3; }
         .group-dlg-actions { display: flex; flex-direction: row; align-items: center; gap: 8px; flex-wrap: nowrap; margin-bottom: 12px; }
         .group-act-btn { height: 36px; font-size: 13px; border-radius: 8px; padding: 0 14px; box-sizing: border-box; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; font-weight: 600; flex-shrink: 0; }
         .group-admin-row { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
         #groupAdminLinkBtn {
             background: transparent !important;
-            color: var(--primary) !important;
+            color: var(--accent) !important;
             border: 1.5px solid var(--primary) !important;
             box-shadow: none !important;
         }
@@ -8185,7 +8234,7 @@ const PANEL_HTML: &str = r##"
         .group-search-wrapper { position: relative; display: inline-flex; align-items: center; flex: 1 1 auto; min-width: 140px; }
         .group-search-input { width: 100%; height: 36px; padding: 0 28px 0 38px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); color: var(--text-main); font-size: 13px; outline: none; box-sizing: border-box; transition: all 0.2s; }
         .group-search-input::placeholder { color: var(--text-muted); opacity: 0.8; }
-        .group-search-input:focus { border-color: var(--primary); background: var(--surface-hover); box-shadow: 0 0 0 2px rgba(0, 119, 255, 0.15); }
+        .group-search-input:focus { border-color: var(--primary); background: var(--surface-hover); box-shadow: 0 0 0 2px rgba(128, 128, 128, 0.15); }
         .group-search-icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--text-muted); pointer-events: none; }
         .section-title { font-size: 22px; font-weight: 700; display: flex; align-items: center; gap: 10px; color: var(--text-main); }
         .section-title svg { stroke: var(--primary); }
@@ -8198,15 +8247,15 @@ const PANEL_HTML: &str = r##"
         tr:hover td { background: var(--surface-hover); }
 
         .client-name { font-weight: 600; font-size: 15px; margin-bottom: 4px; display: flex; align-items: center; gap: 8px;}
-        .client-pw { font-family: ui-monospace, SFMono-Regular, 'Cascadia Code', Consolas, monospace; font-size: 12px; color: var(--primary); background: var(--icon-bg); padding: 2px 6px; border-radius: 4px; }
+        .client-pw { font-family: ui-monospace, SFMono-Regular, 'Cascadia Code', Consolas, monospace; font-size: 12px; color: var(--accent); background: var(--icon-bg); padding: 2px 6px; border-radius: 4px; }
         .client-hash { font-family: ui-monospace, SFMono-Regular, 'Cascadia Code', Consolas, monospace; font-size: 12px; color: var(--text-muted); max-width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 4px; }
 
         .traffic-flex { display: flex; flex-direction: column; gap: 4px; font-family: ui-monospace, SFMono-Regular, 'Cascadia Code', Consolas, monospace; font-size: 13px; }
-        .t-up { color: var(--primary); } .t-down { color: var(--primary); }
+        .t-up { color: var(--accent); } .t-down { color: var(--accent); }
 
         .badge { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 20px; font-size: 12px; font-weight: 600; }
         .badge::before { content: ''; display: block; width: 6px; height: 6px; border-radius: 50%; background: var(--primary); }
-        .badge.active { background: var(--icon-bg); color: var(--primary); border: 1px solid var(--primary); }
+        .badge.active { background: var(--icon-bg); color: var(--accent); border: 1px solid var(--primary); }
         .badge.inactive { background: var(--surface-hover); color: var(--text-muted); border: 1px solid var(--border); }
         .badge.inactive::before { background: var(--text-muted); }
 
@@ -8226,10 +8275,10 @@ const PANEL_HTML: &str = r##"
             width: 100%; min-width: 0; padding: 10px 8px; border: 0; background: transparent;
             color: var(--text-main); font-size: 14px; font-weight: 600; cursor: pointer; border-radius: 8px;
         }
-        .settings-action-btn:hover { color: var(--primary); background: transparent; }
+        .settings-action-btn:hover { color: var(--accent); background: transparent; }
         .settings-action-btn:active { transform: scale(0.97); }
         .settings-action-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-        .settings-action-btn.reboot { color: var(--primary); }
+        .settings-action-btn.reboot { color: var(--accent); }
         .settings-action-btn.reboot:hover { color: #005fcc; }
         .settings-action-btn.danger { color: #ef4444; }
         .settings-action-btn.danger:hover { color: #dc2626; }
@@ -8240,7 +8289,7 @@ const PANEL_HTML: &str = r##"
             border: 1px solid var(--border); border-radius: 50%; background: var(--bg-color); color: var(--text-muted);
             font-size: 14px; font-weight: 700; line-height: 1; cursor: pointer; transition: color .2s, border-color .2s, background .2s;
         }
-        .proxy-info-btn:hover { color: var(--primary); border-color: var(--primary); background: var(--icon-bg); }
+        .proxy-info-btn:hover { color: var(--accent); border-color: var(--primary); background: var(--icon-bg); }
         .proxy-info-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
         .proxy-info-btn svg { width: 15px; height: 15px; display: block; }
         .proxy-info-list { margin: 0; padding-left: 20px; color: var(--text-muted); font-size: 14px; line-height: 1.6; }
@@ -8267,7 +8316,7 @@ const PANEL_HTML: &str = r##"
             border: 1px solid var(--border); border-radius: 8px; background: transparent;
             color: var(--text-muted); font-size: 15px; cursor: pointer; transition: color .2s, border-color .2s, background .2s;
         }
-        .proxy-profile-actions button:hover { color: var(--primary); border-color: var(--primary); background: var(--icon-bg); }
+        .proxy-profile-actions button:hover { color: var(--accent); border-color: var(--primary); background: var(--icon-bg); }
         .proxy-profile-actions button.danger:hover { color: #ef4444; border-color: #ef4444; }
         .proxy-profile-actions button svg { width: 15px; height: 15px; display: block; }
         .proxy-empty { text-align: center; padding: 32px 16px; color: var(--text-muted); font-size: 14px; }
@@ -8277,7 +8326,7 @@ const PANEL_HTML: &str = r##"
             color: var(--text-muted); font-size: 18px; font-weight: 400; cursor: pointer;
             transition: color .2s, border-color .2s, background .2s;
         }
-        .proxy-add-btn:hover { color: var(--primary); border-color: var(--primary); background: var(--icon-bg); }
+        .proxy-add-btn:hover { color: var(--accent); border-color: var(--primary); background: var(--icon-bg); }
         .proxy-add-btn svg { width: 16px; height: 16px; display: block; }
         input { background: var(--bg-color); color: var(--text-main); border: 1px solid var(--border); border-radius: 12px; outline: none; }
         .input-group { margin-bottom: 16px; }
@@ -8303,7 +8352,7 @@ const PANEL_HTML: &str = r##"
         }
 
         .input-group input:not([type="checkbox"]), .input-group select { width: 100%; height: 48px; background: var(--bg-color); color: var(--text-main); border: 1px solid var(--border); border-radius: 12px; padding: 0 16px; font-size: 14px; outline: none; transition: background 0.3s, border-color 0.3s, color 0.3s; }
-        .input-group input:not([type="checkbox"]):focus, .input-group select:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(0, 119, 255, 0.15); }
+        .input-group input:not([type="checkbox"]):focus, .input-group select:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(128, 128, 128, 0.15); }
         .input-group input.is-invalid { border-color: #ef4444 !important; box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.15) !important; }
 
         .toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 16px; padding: 12px; background: var(--bg-color); border-radius: 12px; border: 1px solid var(--border); transition: background 0.3s, border-color 0.3s; }
@@ -8347,11 +8396,11 @@ const PANEL_HTML: &str = r##"
             box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
         }
         .client-card.group-card {
-            border: 1.5px solid var(--primary, #0077ff);
+            border: 1.5px solid var(--primary, var(--primary));
         }
         .client-card.group-card:hover {
-            border-color: var(--primary-hover, #0060cc);
-            box-shadow: 0 10px 20px -3px rgba(0, 119, 255, 0.2);
+            border-color: var(--primary-hover, var(--primary));
+            box-shadow: 0 10px 20px -3px rgba(128, 128, 128, 0.2);
         }
         .group-card-tag {
             display: inline-flex;
@@ -8361,7 +8410,7 @@ const PANEL_HTML: &str = r##"
             padding: 2px 8px;
             border-radius: 6px;
             background: var(--icon-bg);
-            color: var(--primary);
+            color: var(--accent);
         }
         .rule-card {
             background: var(--surface);
@@ -8529,7 +8578,7 @@ const PANEL_HTML: &str = r##"
         .hub-search-input:focus {
             border-color: var(--primary);
             background: var(--surface-hover);
-            box-shadow: 0 0 0 2px rgba(0, 119, 255, 0.15);
+            box-shadow: 0 0 0 2px rgba(128, 128, 128, 0.15);
         }
 
         @media (max-width: 640px) {
@@ -8647,7 +8696,7 @@ const PANEL_HTML: &str = r##"
         }
         .rule-target-item:hover {
             background: var(--surface-hover) !important;
-            border-color: rgba(0, 119, 255, 0.4) !important;
+            border-color: rgba(128, 128, 128, 0.4) !important;
         }
         .rule-target-item input[type="checkbox"] {
             width: 18px !important;
@@ -8694,7 +8743,7 @@ const PANEL_HTML: &str = r##"
             padding: 2px 6px;
             border-radius: 4px;
             background: var(--icon-bg);
-            color: var(--primary);
+            color: var(--accent);
             flex-shrink: 0;
         }
         .client-card-body {
@@ -8737,7 +8786,7 @@ const PANEL_HTML: &str = r##"
         .client-sub-btn:hover {
             background: var(--surface-hover) !important;
             border-color: var(--primary) !important;
-            color: var(--primary) !important;
+            color: var(--accent) !important;
         }
         [data-theme="dark"] .client-sub-btn {
             border-color: rgba(255, 255, 255, 0.25) !important;
@@ -8745,7 +8794,7 @@ const PANEL_HTML: &str = r##"
         }
         [data-theme="dark"] .client-sub-btn:hover {
             border-color: var(--primary) !important;
-            color: var(--primary) !important;
+            color: var(--accent) !important;
             background: rgba(255, 255, 255, 0.05) !important;
         }
 
@@ -8800,7 +8849,7 @@ const PANEL_HTML: &str = r##"
         .toast.hide { animation: toastOut 0.3s forwards; }
         @keyframes toastIn { from { opacity: 0; transform: translateX(50px); } to { opacity: 1; transform: translateX(0); } }
         @keyframes toastOut { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(50px); } }
-        .toast-icon { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--icon-bg); color: var(--primary); }
+        .toast-icon { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--icon-bg); color: var(--accent); }
 
         .toast-success { border-left: 3px solid #10b981; }
         .toast-error { border-left: 3px solid #ef4444; }
@@ -8997,7 +9046,7 @@ const PANEL_HTML: &str = r##"
         }
         .log-line { margin-bottom: 4px; padding: 2px 4px; border-radius: 4px; color: #e2e8f0; }
         .log-line:hover { background: rgba(255, 255, 255, 0.05); }
-        #logConsole ::selection { background: rgba(0, 119, 255, 0.3); color: #ffffff; }
+        #logConsole ::selection { background: rgba(128, 128, 128, 0.3); color: #ffffff; }
         .log-time { color: var(--text-muted); margin-right: 8px; }
         .log-lvl { font-weight: 700; margin-right: 8px; padding: 1px 6px; border-radius: 4px; font-size: 11px; }
         .log-lvl.log-info { color: #38bdf8; background: rgba(56, 189, 248, 0.1); }
@@ -9034,7 +9083,7 @@ const PANEL_HTML: &str = r##"
         }
         select:focus {
             border-color: var(--primary);
-            box-shadow: 0 0 0 3px rgba(0, 119, 255, 0.15);
+            box-shadow: 0 0 0 3px rgba(128, 128, 128, 0.15);
         }
 
         input[type=number]::-webkit-outer-spin-button,
@@ -9092,11 +9141,11 @@ const PANEL_HTML: &str = r##"
         }
         .night-switch.is-on::before {
             transform: translateX(100%);
-            background: #0077ff;
+            background: var(--primary);
         }
         .night-switch.is-off::before {
             transform: translateX(0);
-            background: #0077ff;
+            background: var(--primary);
         }
         .night-switch .ns-side {
             flex: 1;
@@ -9109,6 +9158,18 @@ const PANEL_HTML: &str = r##"
         }
         .night-switch.is-on .ns-on { color: #ffffff; }
         .night-switch.is-off .ns-off { color: #ffffff; }
+
+        :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 3px;
+        }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+        }
+
+        [data-theme="dark"] .glass-panel { box-shadow: 0 8px 26px #0003; }
+        .stat-card, .setting-card { border-radius: 16px; }
+        .btn-primary:hover { background: var(--primary-hover); }
     </style>
 </head>
 <body>
@@ -9242,7 +9303,7 @@ const PANEL_HTML: &str = r##"
                         </button>
                     </div>
                     <div class="clients-tb-actions">
-                        <button class="btn btn-ghost" style="color: var(--primary); border: 1px solid rgba(0, 119, 255, 0.4); white-space: nowrap;" onclick="openRoutingRulesDlg()">Управление маршрутизацией</button>
+                        <button class="btn btn-ghost" style="color: var(--accent); border: 1px solid rgba(0, 119, 255, 0.4); white-space: nowrap;" onclick="openRoutingRulesDlg()">Управление маршрутизацией</button>
                         <button class="btn btn-primary" onclick="openNewGroupDlg()">Создать группу</button>
                         <button class="btn btn-primary" onclick="openNewClientDlg()">Создать доступ</button>
                     </div>
@@ -9530,7 +9591,7 @@ const PANEL_HTML: &str = r##"
 
         <div class="dlg-actions" style="margin-top: 16px;">
             <button class="btn btn-ghost" id="edit_deleteBtn" style="color: #ef4444;" onclick="executeDelete()"><span class="hide-mobile">Удалить</span><span class="show-mobile">Удал.</span></button>
-            <button class="btn btn-ghost" id="edit_statusBtn" style="color: var(--primary);" onclick="executeToggle()">Выкл</button>
+            <button class="btn btn-ghost" id="edit_statusBtn" style="color: var(--accent);" onclick="executeToggle()">Выкл</button>
             <button class="btn btn-primary" onclick="saveClientChanges()" id="edit_saveBtn"><span class="hide-mobile">Сохранить</span><span class="show-mobile">Сохр.</span></button>
         </div>
     </dialog>
@@ -9760,7 +9821,7 @@ const PANEL_HTML: &str = r##"
     <dialog id="qrDlg" style="max-width: 440px; width: min(440px, calc(100% - 24px)); text-align: center;">
         <div class="dlg-header" style="justify-content: space-between;">
             <div style="display: flex; align-items: center; gap: 8px;">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect><path d="M7 7h.01M17 7h.01M7 17h.01M17 17h.01"></path></svg>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect><path d="M7 7h.01M17 7h.01M7 17h.01M17 17h.01"></path></svg>
                 <h2 id="qrDlgTitle" style="font-size: 18px; margin: 0;">QR-код клиента</h2>
             </div>
             <button class="close-btn" onclick="document.getElementById('qrDlg').close()">
@@ -9878,7 +9939,7 @@ const PANEL_HTML: &str = r##"
             <div style="background: var(--surface-hover); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px;">
                 <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px;">
                     <div style="display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 13px; color: var(--text-main);">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
                         Базовый адрес API (Base URL)
                     </div>
                     <button class="btn btn-ghost" onclick="copyText(document.getElementById('apiBaseUrlDisplay').textContent, this)" style="padding: 2px 8px; font-size: 11px; height: 22px; min-height: auto;">Копировать</button>
@@ -9887,7 +9948,7 @@ const PANEL_HTML: &str = r##"
             </div>
             <div style="background: var(--surface-hover); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px;">
                 <div style="display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 13px; margin-bottom: 6px; color: var(--text-main);">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
                     Авторизация запросов (Headers)
                 </div>
                 <div style="display: flex; flex-direction: column; gap: 4px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px;">
@@ -10629,15 +10690,19 @@ const PANEL_HTML: &str = r##"
                 showToast("Не удалось скопировать", "error");
             }
         }
-        function toggleTheme() {
-            const isDark = document.body.parentElement.getAttribute('data-theme') === 'dark';
-            document.body.parentElement.setAttribute('data-theme', isDark ? 'light' : 'dark');
-            localStorage.setItem('csqtt-theme', isDark ? 'light' : 'dark');
-            document.getElementById('themeIcon').innerHTML = isDark
+        function applyTheme(theme) {
+            document.documentElement.setAttribute('data-theme', theme);
+            document.querySelector('meta[name=theme-color]').content = theme === 'light' ? '#f2f2f2' : '#0a0a0a';
+            document.getElementById('themeIcon').innerHTML = theme === 'light'
                 ? '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>'
                 : '<circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>';
         }
-        if (localStorage.getItem('csqtt-theme') === 'dark') { toggleTheme(); }
+        function toggleTheme() {
+            const theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+            applyTheme(theme);
+            localStorage.setItem('csqtt-theme', theme);
+        }
+        applyTheme(localStorage.getItem('csqtt-theme') === 'light' ? 'light' : 'dark');
 
         const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
@@ -11122,7 +11187,7 @@ const PANEL_HTML: &str = r##"
             <div class="client-card" onclick="openEditClientDlgByPassword('${esc(x.password)}')">
                 <div class="client-card-header">
                     <div class="client-card-title">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--primary); flex-shrink: 0;"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent); flex-shrink: 0;"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
                         <span>${esc(x.name || 'Клиент')}</span>
                     </div>
                     <span class="badge ${x.active ? "active" : "inactive"}">${x.active ? "Участник" : "Неактивно"}</span>
@@ -11161,7 +11226,7 @@ const PANEL_HTML: &str = r##"
             <div class="client-card group-card" onclick="openGroupDlg('${esc(g.id)}')">
                 <div class="client-card-header">
                     <div class="client-card-title">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--primary); flex-shrink: 0;"><circle cx="12" cy="7" r="3.5"></circle><path d="M6 21v-2a4 4 0 0 1 8 0v2"></path><path d="M5.5 10a3 3 0 0 1 0-6"></path><path d="M2 21v-1.5a3.5 3.5 0 0 1 3-3.4"></path><path d="M18.5 4a3 3 0 0 1 0 6"></path><path d="M19 16.1a3.5 3.5 0 0 1 3 3.4V21"></path></svg>
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent); flex-shrink: 0;"><circle cx="12" cy="7" r="3.5"></circle><path d="M6 21v-2a4 4 0 0 1 8 0v2"></path><path d="M5.5 10a3 3 0 0 1 0-6"></path><path d="M2 21v-1.5a3.5 3.5 0 0 1 3-3.4"></path><path d="M18.5 4a3 3 0 0 1 0 6"></path><path d="M19 16.1a3.5 3.5 0 0 1 3 3.4V21"></path></svg>
                         <span>${esc(g.name || 'Без названия')}</span>
                     </div>
                     <span class="badge active">Группа</span>
@@ -12646,10 +12711,10 @@ const PANEL_HTML: &str = r##"
                     <div style="display: flex; gap: 8px; align-items: center;">
                         <input readonly value="${esc(link)}" style="flex: 1; height: 40px; font-size: 12px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; padding: 0 10px; background: var(--surface-hover); color: var(--text-muted); border-radius: 8px;" onclick="this.select()">
                         <button class="btn btn-ghost" style="height: 40px; width: 44px; padding: 0; display: flex; align-items: center; justify-content: center; flex-shrink: 0; border: 1px solid var(--border); border-radius: 8px;" onclick="copyHubClientLink('${esc(c.password)}', this)" title="Копировать ссылку">
-                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--primary);"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent);"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
                         </button>
                         <button class="btn btn-ghost" style="height: 40px; width: 44px; padding: 0; display: flex; align-items: center; justify-content: center; flex-shrink: 0; border: 1px solid var(--border); border-radius: 8px;" onclick="openQrModalForClient('${esc(c.password)}')" title="QR-код">
-                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--primary);"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect><path d="M7 7h.01M17 7h.01M7 17h.01M17 17h.01"></path></svg>
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent);"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect><path d="M7 7h.01M17 7h.01M7 17h.01M17 17h.01"></path></svg>
                         </button>
                     </div>
                 </div>

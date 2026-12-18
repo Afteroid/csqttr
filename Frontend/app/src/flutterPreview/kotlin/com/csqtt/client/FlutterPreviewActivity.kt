@@ -39,6 +39,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+import java.io.File
+import org.json.JSONObject
+
 class FlutterPreviewActivity : FlutterActivity() {
     private val work = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val store by lazy { SettingsStore(applicationContext) }
@@ -186,6 +189,13 @@ class FlutterPreviewActivity : FlutterActivity() {
         }
         "saveServer" -> saveServer(call)
         "servers" -> listServers()
+        "panelServers" -> mapOf("servers" to deployStore.deployedPanelServers.first())
+        "openPanelBrowser" -> {
+            val url = android.net.Uri.parse(call.text("url"))
+            require(url.scheme == "https" && !url.host.isNullOrBlank() &&
+                url.userInfo == null && url.query == null && url.fragment == null) { "Нужен HTTPS-адрес панели" }
+            startActivity(Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE))
+        }
         "saveServerGroup" -> saveServerGroup(call)
         "deleteServerGroup" -> deleteServerGroup(call)
         "selectServerGroup" -> selectServerGroup(call)
@@ -262,7 +272,7 @@ class FlutterPreviewActivity : FlutterActivity() {
         if (!busy() && connection != null) store.saveActiveProfile(connection)
     }
 
-    private suspend fun listServers(): Map<String, Any> {
+    private suspend fun listServers(): Map<String, Any?> {
         val groupsFile = File(filesDir, "csqtt/server_groups.json")
         val groups = if (groupsFile.exists()) {
             try {
@@ -286,12 +296,12 @@ class FlutterPreviewActivity : FlutterActivity() {
                 emptyList()
             }
         } else emptyList()
-        return mapOf("groups" to groups, "activeGroup" to groupsFile.readText().let { activeGroupId(it) })
+        return mapOf("groups" to groups, "activeGroupId" to runCatching { activeGroupId(groupsFile.readText()) }.getOrNull())
     }
 
     private fun activeGroupId(content: String): String? {
         return try {
-            JSONObject(content).optString("activeGroupId", null).takeIf { it.isNotBlank() }
+            JSONObject(content).optString("activeGroupId").takeIf { it.isNotBlank() }
         } catch (_: Exception) { null }
     }
 
@@ -301,10 +311,10 @@ class FlutterPreviewActivity : FlutterActivity() {
         require(name.isNotBlank()) { "Укажите имя сервера" }
         val host = call.text("host").trim()
         require(host.isNotBlank()) { "Укажите адрес сервера" }
-        val port = call.text("port").ifBlank { "22" }.toIntOrNull()
-        require(port != null && port in 1..65535) { "Порт от 1 до 65535" }
+        val port = call.argument<Any>("port")?.toString()?.toIntOrNull() ?: 22
+        require(port in 1..65535) { "Порт от 1 до 65535" }
         val login = call.text("login").trim().ifBlank { "root" }
-        val duration = call.text("duration").toIntOrNull() ?: 0
+        val duration = call.argument<Any>("duration")?.toString()?.toIntOrNull() ?: 0
         require(duration >= 0) { "Длительность не может быть отрицательной" }
         val makeActive = call.argument<Boolean>("active") == true
 
@@ -350,8 +360,7 @@ class FlutterPreviewActivity : FlutterActivity() {
         }
 
         if (makeActive) {
-            groups.forEach { it["active"] = false }
-            groups[groups.indexOfFirst { it["id"] == id }]["active"] = true
+            groups = groups.map { it + ("active" to (it["id"] == id)) }.toMutableList()
         }
 
         val out = JSONObject().put("groups", org.json.JSONArray(groups.map { JSONObject(it) }))
