@@ -1,16 +1,5 @@
 package com.csqtt.client.ui.v2.dialogs
 
-import android.content.Context
-import android.os.Handler
-import android.os.Looper
-import android.util.Log
-import android.view.ViewGroup
-import android.webkit.CookieManager
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilledButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -31,28 +19,20 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.csqtt.client.CsqttConstants
-import com.csqtt.client.MaxTurnBridge
-import com.csqtt.client.SettingsStore
 import com.csqtt.client.showRaisedToast
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.io.ByteArrayInputStream
 import java.io.File
-import java.net.HttpURLConnection
 import java.net.URL
 
 @Composable
@@ -62,13 +42,6 @@ fun MaxBindingDialog(onDismiss: () -> Unit) {
     var groupUrl by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var binding by remember { mutableStateOf<MaxTurnBridge?>(null) }
-    var webViewContainer by remember { mutableStateOf<ViewGroup?>(null) }
-
-    // Load existing binding on first show
-    LaunchedEffect(Unit) {
-        loadBinding()
-    }
 
     fun loadBinding() {
         scope.launch {
@@ -81,6 +54,27 @@ fun MaxBindingDialog(onDismiss: () -> Unit) {
                         groupUrl = url
                     }
                 } catch (_: Exception) {}
+            }
+        }
+    }
+
+    // Load existing binding on first show
+    LaunchedEffect(Unit) {
+        loadBinding()
+    }
+
+    fun saveBinding(url: String) {
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val bindingFile = File(context.filesDir, "csqtt/max-binding.json")
+                    bindingFile.parentFile?.mkdirs()
+                    bindingFile.writeText(JSONObject().put("group_url", url).put("group_id", url.removePrefix("https://web.max.ru/")).toString())
+                }
+                loadBinding()
+                context.showRaisedToast("MAX привязан успешно", android.widget.Toast.LENGTH_SHORT)
+            } catch (e: Exception) {
+                error = "Не удалось сохранить: ${e.message}"
             }
         }
     }
@@ -118,22 +112,6 @@ fun MaxBindingDialog(onDismiss: () -> Unit) {
                 error = "Не удалось привязать MAX: ${e.message}"
             } finally {
                 loading = false
-            }
-        }
-    }
-
-    fun saveBinding(url: String) {
-        scope.launch {
-            try {
-                withContext(Dispatchers.IO) {
-                    val bindingFile = File(context.filesDir, "csqtt/max-binding.json")
-                    bindingFile.parentFile?.mkdirs()
-                    bindingFile.writeText(JSONObject().put("group_url", url).put("group_id", url.removePrefix("https://web.max.ru/")).toString())
-                }
-                loadBinding()
-                context.showRaisedToast("MAX привязан успешно", android.widget.Toast.LENGTH_SHORT)
-            } catch (e: Exception) {
-                error = "Не удалось сохранить: ${e.message}"
             }
         }
     }
@@ -182,7 +160,7 @@ fun MaxBindingDialog(onDismiss: () -> Unit) {
         },
         confirmButton = {
             if (groupUrl != null) {
-                TextButton(onClick = unbind) {
+                TextButton(onClick = ::unbind) {
                     Text("Отвязать")
                 }
             }
@@ -193,8 +171,8 @@ fun MaxBindingDialog(onDismiss: () -> Unit) {
                 horizontalArrangement = Arrangement.End,
             ) {
                 if (groupUrl == null) {
-                    FilledButton(
-                        onClick = startBinding,
+                    Button(
+                        onClick = ::startBinding,
                         enabled = !loading,
                     ) {
                         Text(if (loading) "Привязка…" else "Привязать")
@@ -203,7 +181,7 @@ fun MaxBindingDialog(onDismiss: () -> Unit) {
                     TextButton(onClick = { groupUrl = null }) {
                         Text("Изменить")
                     }
-                    FilledButton(onClick = onDismiss) {
+                    Button(onClick = onDismiss) {
                         Text("Готово")
                     }
                 }

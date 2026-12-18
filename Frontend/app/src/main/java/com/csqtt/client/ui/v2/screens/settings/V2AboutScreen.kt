@@ -2,7 +2,6 @@ package com.csqtt.client.ui.v2.screens.settings
 
 import android.content.Context
 import android.content.Intent
-import android.content.SharedPreferences
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -16,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -27,22 +25,18 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import android.widget.Toast
 import com.csqtt.client.CsqttConstants
 import com.csqtt.client.R
 import com.csqtt.client.ui.v2.components.V2Card
@@ -60,7 +54,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.CoroutineScope
 import android.net.Uri
 import java.net.HttpURLConnection
 import java.net.URL
@@ -326,81 +319,4 @@ suspend fun loadAvatar(context: Context, username: String): ImageBitmap? = withC
         }
         null
     }.getOrNull()
-}
-
-private const val EASTER_EGG_KEY = "luminescq_click_count"
-private const val EASTER_EGG_THRESHOLD = 69
-
-@Composable
-fun LuminescqEasterEgg(colors: androidx.compose.ui.graphics.Color) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var clickCount by rememberSaveable { mutableStateOf(0) }
-    var activated by rememberSaveable { mutableStateOf(false) }
-    var initialized by remember { mutableStateOf(false) }
-
-    LaunchedEffect(Unit) {
-        if (!initialized) {
-            val prefs: SharedPreferences = context.getSharedPreferences("csqtt_easter_egg", Context.MODE_PRIVATE)
-            clickCount = prefs.getInt(EASTER_EGG_KEY, 0)
-            activated = clickCount >= EASTER_EGG_THRESHOLD
-            initialized = true
-        }
-    }
-
-    val text = if (activated) "🎉 design by luminescq (activated!)" else "design by luminescq"
-    val textColor = if (activated) colors.copy(alpha = 1f) else colors.copy(alpha = 0.6f)
-    val fontWeight = if (activated) FontWeight.ExtraBold else FontWeight.Normal
-
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodySmall.copy(fontFamily = V2AccentFamily),
-        color = textColor,
-        textAlign = TextAlign.Center,
-        fontWeight = fontWeight,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = V2Spacing.Xl)
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onTap = {
-                        clickCount++
-                        val prefs: SharedPreferences = context.getSharedPreferences("csqtt_easter_egg", Context.MODE_PRIVATE)
-                        prefs.edit().putInt(EASTER_EGG_KEY, clickCount).apply()
-                        if (clickCount >= EASTER_EGG_THRESHOLD && !activated) {
-                            activated = true
-                            scope.launch { swapAssets(context) }
-                            context.showRaisedToast("🎉 Ассеты заменены! Перезапустите приложение.", Toast.LENGTH_LONG)
-                        }
-                    }
-                )
-            }
-    )
-}
-
-private suspend fun swapAssets(context: Context) = withContext(Dispatchers.IO) {
-    try {
-        val sourceDir = File("/home/endlad/Рабочий стол/PROJECT/UI_TEST/Frontend/flutter_ui/assets")
-        val destDir = File(context.filesDir, "flutter_assets")
-        if (sourceDir.exists() && sourceDir.isDirectory) {
-            copyDirectory(sourceDir, destDir)
-            File(context.filesDir, "assets_swapped.marker").writeText(System.currentTimeMillis().toString())
-        }
-    } catch (e: Exception) {
-        // Log error
-    }
-}
-
-private fun copyDirectory(source: File, dest: File) {
-    if (!dest.exists()) dest.mkdirs()
-    source.listFiles()?.forEach { file ->
-        val destFile = File(dest, file.name)
-        if (file.isDirectory) {
-            copyDirectory(file, destFile)
-        } else {
-            file.copyTo(destFile, overwrite = true)
-        }
-    }
 }

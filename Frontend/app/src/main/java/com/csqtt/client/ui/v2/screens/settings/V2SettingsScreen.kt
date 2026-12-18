@@ -516,7 +516,7 @@ fun V2SettingsScreen(
 
             Spacer(modifier = Modifier.height(V2Spacing.Xl))
 
-            LuminescqEasterEgg(colors = colors)
+            LuminescqEasterEgg(colors = colors.textMuted)
         }
     }
 
@@ -655,7 +655,7 @@ fun LuminescqEasterEgg(colors: androidx.compose.ui.graphics.Color) {
     val textColor = if (activated) colors.copy(alpha = 1f) else colors.copy(alpha = 0.6f)
     val fontWeight = if (activated) FontWeight.ExtraBold else FontWeight.Normal
 
-    androidx.compose.foundation.layout.Text(
+    Text(
         text = text,
         style = MaterialTheme.typography.bodySmall.copy(fontFamily = V2AccentFamily),
         color = textColor,

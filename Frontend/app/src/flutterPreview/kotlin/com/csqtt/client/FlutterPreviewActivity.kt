@@ -488,7 +488,7 @@ class FlutterPreviewActivity : FlutterActivity() {
     private suspend fun maxBind(): String {
         require(!busy()) { "Остановите туннель перед привязкой MAX" }
         // Use tots-client --max_connect to open Chromium and pick a group
-        withContext(Dispatchers.IO) {
+        return withContext(Dispatchers.IO) {
             try {
                 val binaryPath = context.applicationInfo.nativeLibraryDir + "/libclient.so"
                 val bindingFile = File(filesDir, "csqtt/max-binding.json")
@@ -502,7 +502,7 @@ class FlutterPreviewActivity : FlutterActivity() {
                 process.waitFor()
                 val trimmed = output.trim()
                 if (trimmed.isEmpty()) throw IllegalArgumentException("Группа не выбрана")
-                return trimmed
+                trimmed
             } catch (e: Exception) {
                 throw IllegalArgumentException("Не удалось привязать MAX: ${e.message}")
             }
