@@ -18,6 +18,8 @@ import android.os.Looper
 import android.util.Log
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.WebResourceError
+import android.webkit.WebResourceResponse
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -96,10 +98,12 @@ internal object DionAuthWebViewManager {
             javaScriptEnabled = true
             domStorageEnabled = true
             javaScriptCanOpenWindowsAutomatically = true
-            useWideViewPort = true
-            loadWithOverviewMode = true
-            setSupportZoom(false)
-            builtInZoomControls = false
+            // Lay out using the available AndroidView width, not a desktop viewport.
+            useWideViewPort = false
+            loadWithOverviewMode = false
+            setSupportZoom(true)
+            builtInZoomControls = true
+            displayZoomControls = false
         }
         runCatching {
             CookieManager.getInstance().setAcceptCookie(true)
@@ -120,6 +124,8 @@ internal object DionAuthWebViewManager {
         view: WebView,
         peer: String,
         useSrtp: Boolean,
+        onPageReady: () -> Unit,
+        onAuthorizing: () -> Unit,
         onTurnReady: (DionTurnPayload) -> Unit,
         onError: (String) -> Unit,
     ) {
@@ -131,18 +137,55 @@ internal object DionAuthWebViewManager {
                 "response_type=code&" +
                 "state=csqtt_dion"
 
+            var terminal = false
+            var authorizing = false
+            fun fail(message: String) {
+                if (terminal || authorizing) return
+                terminal = true
+                onError(message)
+            }
+
+            val pageTimeout = Runnable {
+                fail("Страница входа Dion не загрузилась. Попробуйте ещё раз.")
+            }
             view.webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                    val url = request.url.toString()
-                    if (url.startsWith(REDIRECT_SCHEME + "://" + REDIRECT_HOST)) {
-                        handleRedirect(context, url, peer, useSrtp, onTurnReady, onError)
-                        return true
+                    val uri = request.url
+                    if (uri.scheme != REDIRECT_SCHEME || uri.host != REDIRECT_HOST) return false
+                    if (!request.isForMainFrame || terminal || authorizing) return true
+                    authorizing = true
+                    view.removeCallbacks(pageTimeout)
+                    onAuthorizing()
+                    handleRedirect(context, uri.toString(), peer, useSrtp, onTurnReady, onError)
+                    return true
+                }
+
+                override fun onPageFinished(view: WebView, url: String) {
+                    if (terminal || authorizing || url == "about:blank") return
+                    view.removeCallbacks(pageTimeout)
+                    val page = Uri.parse(url)
+                    val auth = Uri.parse(CsqttConstants.Dion.AUTH_URL)
+                    if (page.host == auth.host && page.path.orEmpty().trimEnd('/') == "") {
+                        fail("Dion открыл главную страницу вместо формы входа. Для входа нужен рабочий адрес авторизации.")
+                    } else {
+                        onPageReady()
                     }
-                    return false
+                }
+
+                override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                    if (!request.isForMainFrame) return
+                    view.removeCallbacks(pageTimeout)
+                    fail("Не удалось загрузить страницу входа Dion.")
+                }
+
+                override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                    if (!request.isForMainFrame) return
+                    view.removeCallbacks(pageTimeout)
+                    fail("Страница входа Dion недоступна (HTTP ${response.statusCode}).")
                 }
             }
 
-            CookieManager.getInstance().removeAllCookies(null)
+            view.postDelayed(pageTimeout, 30_000L)
             view.loadUrl(authUrl)
         }
     }
@@ -158,10 +201,9 @@ internal object DionAuthWebViewManager {
         val uri = Uri.parse(url)
         val code = uri.getQueryParameter("code")
         val error = uri.getQueryParameter("error")
-        val errorDescription = uri.getQueryParameter("error_description")
 
         if (error != null) {
-            onError("Ошибка авторизации Dion: $error - ${errorDescription ?: ""}")
+            onError("Dion отклонил запрос на вход")
             return
         }
         if (code.isNullOrEmpty()) {
@@ -177,8 +219,8 @@ internal object DionAuthWebViewManager {
                 writeTurnFile(context, turn)
                 mainHandler.post { onTurnReady(turn) }
             } catch (e: Exception) {
-                Log.e(TAG, "Dion auth failed", e)
-                mainHandler.post { onError(e.message ?: "Ошибка авторизации Dion") }
+                Log.e(TAG, "Dion auth failed: ${e.javaClass.simpleName}")
+                mainHandler.post { onError("Не удалось завершить вход в Dion") }
             }
         }.apply { isDaemon = true }.start()
     }

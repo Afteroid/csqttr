@@ -10,9 +10,7 @@ package com.csqtt.client.ui.v2.dialogs
 
 import android.graphics.Outline
 import android.view.View
-import android.view.ViewGroup
 import android.view.ViewOutlineProvider
-import android.webkit.WebView
 import android.widget.FrameLayout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -23,9 +21,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -36,6 +37,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,32 +58,48 @@ fun DionAuthDialog(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    val webView = remember { DionAuthWebViewManager.acquire(context) }
+    var attempt by remember { mutableStateOf(0) }
+    val webView = remember(attempt) { DionAuthWebViewManager.acquire(context) }
+    var loading by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var finished by remember { mutableStateOf(false) }
-    var attempt by remember { mutableStateOf(0) }
 
-    DisposableEffect(Unit) {
-        onDispose { DionAuthWebViewManager.release(webView) }
+    val active = remember(webView) { java.util.concurrent.atomic.AtomicBoolean(true) }
+    DisposableEffect(webView) {
+        onDispose {
+            active.set(false)
+            DionAuthWebViewManager.release(webView)
+        }
     }
 
     if (!finished) {
         LaunchedEffect(attempt) {
-            busy = true
+            loading = true
+            busy = false
             error = null
             DionAuthWebViewManager.startAuth(
                 context = context,
                 view = webView,
                 peer = peer,
                 useSrtp = useSrtp,
-                onTurnReady = {
+                onPageReady = { if (active.get()) loading = false },
+                onAuthorizing = {
+                    if (active.get()) {
+                        loading = false
+                        busy = true
+                    }
+                },
+                onTurnReady = done@{
+                    if (!active.get()) return@done
                     busy = false
                     finished = true
                     context.showRaisedToast("Dion: TURN получен", android.widget.Toast.LENGTH_SHORT)
                     onDismiss()
                 },
-                onError = { message ->
+                onError = failed@{ message ->
+                    if (!active.get()) return@failed
+                    loading = false
                     busy = false
                     error = message
                 },
@@ -93,7 +111,7 @@ fun DionAuthDialog(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.scrim,
     ) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(modifier = Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = Alignment.Center) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -113,6 +131,7 @@ fun DionAuthDialog(
                             text = "Вход в Dion",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
                             text = "Аккаунт используется только для получения TURN",
@@ -131,27 +150,32 @@ fun DionAuthDialog(
                         .clip(RoundedCornerShape(16.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    AndroidView(
-                        factory = { ctx ->
-                            FrameLayout(ctx).apply {
-                                val radius = 16f * ctx.resources.displayMetrics.density
-                                outlineProvider = object : ViewOutlineProvider() {
-                                    override fun getOutline(view: View, outline: Outline) {
-                                        outline.setRoundRect(0, 0, view.width, view.height, radius)
+                    key(webView) {
+                        AndroidView(
+                            factory = { ctx ->
+                                FrameLayout(ctx).apply {
+                                    val radius = 16f * ctx.resources.displayMetrics.density
+                                    outlineProvider = object : ViewOutlineProvider() {
+                                        override fun getOutline(view: View, outline: Outline) {
+                                            outline.setRoundRect(0, 0, view.width, view.height, radius)
+                                        }
                                     }
+                                    clipToOutline = true
+                                    addView(
+                                        webView,
+                                        FrameLayout.LayoutParams(
+                                            FrameLayout.LayoutParams.MATCH_PARENT,
+                                            FrameLayout.LayoutParams.MATCH_PARENT,
+                                        ),
+                                    )
                                 }
-                                clipToOutline = true
-                                addView(
-                                    webView,
-                                    FrameLayout.LayoutParams(
-                                        FrameLayout.LayoutParams.MATCH_PARENT,
-                                        FrameLayout.LayoutParams.MATCH_PARENT,
-                                    ),
-                                )
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                    if (loading) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter))
+                    }
 
                     if (busy) {
                         Column(
@@ -163,7 +187,7 @@ fun DionAuthDialog(
                         ) {
                             CircularProgressIndicator()
                             Spacer(Modifier.height(10.dp))
-                            Text("Получаем TURN у Dion...", fontSize = 13.sp)
+                            Text("Получаем TURN у Dion...", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
                         }
                     }
 
