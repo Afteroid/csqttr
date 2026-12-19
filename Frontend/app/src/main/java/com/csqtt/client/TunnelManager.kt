@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicBoolean
@@ -183,6 +184,7 @@ object TunnelManager {
     val starting = MutableStateFlow(false)
     val stopping = MutableStateFlow(false)
     val logs = mutableStateListOf<LogEntry>()
+    val logSnapshots = MutableStateFlow<List<LogEntry>>(emptyList())
     val unreadErrorCount = MutableStateFlow(0)
     val config = MutableStateFlow<String?>(null)
     val stats = MutableStateFlow("Ожидание данных...")
@@ -908,6 +910,7 @@ object TunnelManager {
             values
         }
         batch.forEach(::applyPendingLog)
+        logSnapshots.value = logs.toList()
     }
 
     private fun applyPendingLog(pending: PendingLog) {
@@ -1008,7 +1011,7 @@ object TunnelManager {
         activeWorkers.value = 0
     }
 
-    private fun startProcessLocked(context: Context, params: TunnelParams, epoch: Long) {
+    private suspend fun startProcessLocked(context: Context, params: TunnelParams, epoch: Long) {
         if (!lifecycleState.canStart(epoch)) {
             starting.value = false
             return
@@ -1033,8 +1036,22 @@ object TunnelManager {
         val dionProvider = params.vkAuthMode == CsqttConstants.VkAuth.MODE_DION
         val jsHashMode = !workspaceProvider && !maxProvider && !dionProvider && params.vkHashMode == CsqttConstants.VkAutoHash.MODE_AUTO_JS
         val jsAuthMode = !workspaceProvider && !maxProvider && !dionProvider && params.vkAuthMode == CsqttConstants.VkAuth.MODE_AUTO_JS
+        if (maxProvider || dionProvider) {
+            try {
+                WebTurnAccounts(context).prepare(params.vkAuthMode)
+            } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+                failStartLocked("provider_turn", "Сервис TURN не ответил вовремя.")
+                return
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                failStartLocked("provider_turn", "Ошибка ${params.vkAuthMode.uppercase()}: ${error.message.orEmpty()}")
+                return
+            }
+            if (!lifecycleState.canStart(epoch)) return
+        }
         val effectiveAuthMode = if (workspaceProvider || maxProvider || dionProvider || (jsAuthMode && !jsHashMode)) {
-            if (dionProvider) CsqttConstants.VkAuth.MODE_DION else CsqttConstants.VkAuth.MODE_CALLS
+            if (dionProvider || maxProvider) params.vkAuthMode else CsqttConstants.VkAuth.MODE_CALLS
         } else {
             params.vkAuthMode
         }
@@ -1074,7 +1091,7 @@ object TunnelManager {
                 failStartLocked("max_error", "MAX недоступен: отсутствует настроенная конфигурация TURN.")
                 return
             }
-            cmd.add("-max-turn-file")
+            cmd.add("--max-turn-file")
             cmd.add(maxTurnFile.absolutePath)
         } else if (dionProvider) {
             // Dion mode: TURN credentials were allocated with the user's own
@@ -1087,7 +1104,7 @@ object TunnelManager {
                 )
                 return
             }
-            cmd.add("-dion-turn-file")
+            cmd.add("--dion-turn-file")
             cmd.add(dionTurnFile.absolutePath)
         } else if (hashList.isNotEmpty()) {
             cmd.add("-vk")
@@ -1166,6 +1183,9 @@ object TunnelManager {
         pb.redirectErrorStream(true)
         pb.environment()["LD_LIBRARY_PATH"] = context.applicationInfo.nativeLibraryDir
         pb.environment()["TMPDIR"] = context.cacheDir.absolutePath
+        runCatching { PanelPeerSettings(context).prepareDirectory() }.getOrNull()?.let { directory ->
+            pb.environment()["CSQTT_P2P_DIRECTORY"] = directory.absolutePath
+        }
         DomainTemplates.file(context)?.let { pb.environment()["CSQTT_TEMPLATE_DOMAINS_FILE"] = it.absolutePath }
         pb.environment()[CsqttConstants.Tunnel.PROCESS_ENV_EVENTS] = "1"
         pb.environment()["RAYON_NUM_THREADS"] = "2"
@@ -1838,6 +1858,7 @@ object TunnelManager {
             )
         }
         terminateProcessLocked(identity, finishVkCalls)
+        WebTurnAccounts.closeDionConference()
         running.value = false
         stopping.value = false
         activeWorkers.value = 0
@@ -2102,13 +2123,19 @@ object TunnelManager {
         }
     }
 
+    suspend fun clearLogsForUi(): Long = withContext(Dispatchers.Main.immediate) {
+        clearLogs()
+        nextLogId
+    }
+
     fun clearLogs() {
         synchronized(pendingLogLock) {
             pendingLogs.clear()
         }
         unreadErrorCount.value = 0
-        scope.launch(Dispatchers.Main) {
+        scope.launch(Dispatchers.Main.immediate) {
             logs.clear()
+            logSnapshots.value = emptyList()
         }
         if (!running.value) {
             activeWorkers.value = 0

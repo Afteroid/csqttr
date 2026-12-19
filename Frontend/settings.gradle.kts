@@ -19,10 +19,8 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
-        if (providers.gradleProperty("csqtt.flutterUi").orNull == "true") {
-            maven { url = uri("flutter_ui/build/host/outputs/repo") }
-            maven { url = uri("https://storage.googleapis.com/download.flutter.io") }
-        }
+        maven { url = uri("flutter_ui/build/host/outputs/repo") }
+        maven { url = uri("https://storage.googleapis.com/download.flutter.io") }
         mavenCentral()
     }
 }

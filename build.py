@@ -104,7 +104,7 @@ def android(args):
     if args.frame_timing:
         flutter_options.append("--dart-define=CSQTT_FRAME_TIMING=true")
     run("flutter", *flutter_options, cwd=FRONTEND / "flutter_ui")
-    options = [f"-Pcsqtt.abis={','.join(args.abis)}", "-Pcsqtt.flutterUi=true"]
+    options = [f"-Pcsqtt.abis={','.join(args.abis)}"]
     if args.flutter_preview:
         options.extend([
             "-Pcsqtt.debugApplicationIdSuffix=.flutterdev",

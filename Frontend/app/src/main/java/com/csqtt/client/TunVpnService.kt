@@ -169,13 +169,21 @@ class TunVpnService : VpnService() {
         vpnMutex.withLock {
         try {
             val serverRule = TunnelManager.activeServerRoutingRule.value
+            val settingsStore = SettingsStore(applicationContext)
+            val requestedDns = if (settingsStore.vpnDns.first() == "cloudflare") "1.1.1.1,1.0.0.1" else dns
+            fun packages(list: String) = list.split(Regex("[,;\\s]+")).filter(String::isNotBlank).toSet()
             val isWhitelist: Boolean
             val userSelected: Set<String>
             if (serverRule != null) {
-                isWhitelist = serverRule.isWhite
-                userSelected = serverRule.packages.filter { it.isNotEmpty() }.toSet()
+                isWhitelist = serverRule.isWhite && serverRule.packages.any(String::isNotBlank)
+                val localBypass = if (settingsStore.appRoutingAll.first() == true || settingsStore.isWhitelist.first()) {
+                    emptySet()
+                } else packages(settingsStore.excludedApps.first())
+                val serverPackages = serverRule.packages.filter(String::isNotBlank).toSet()
+                // An empty server package list means all applications, even with its whitelist flag set.
+                userSelected = if (isWhitelist && serverPackages.isNotEmpty()) serverPackages - localBypass
+                    else serverPackages + localBypass
             } else {
-                val settingsStore = SettingsStore(applicationContext)
                 val allApps = settingsStore.appRoutingAll.first() == true
                 isWhitelist = !allApps && settingsStore.isWhitelist.first()
                 val savedApps = if (allApps) "" else if (isWhitelist) {
@@ -183,7 +191,7 @@ class TunVpnService : VpnService() {
                 } else {
                     settingsStore.excludedApps.first()
                 }
-                userSelected = savedApps.split(",").filter { it.isNotEmpty() }.toSet()
+                userSelected = packages(savedApps)
             }
             val transportPackages = setOf(
                 applicationContext.packageName
@@ -199,7 +207,7 @@ class TunVpnService : VpnService() {
                         activeClientIp = activeClientIp,
                         activeDns = activeDns,
                         requestedClientIp = clientIp,
-                        requestedDns = dns,
+                        requestedDns = requestedDns,
                     )
                 }
             }
@@ -209,7 +217,7 @@ class TunVpnService : VpnService() {
                     "[TUN] VPN-интерфейс переиспользован без пересборки (причина вызова: $reason)",
                     24,
                 )
-                sendTunFd(pfd = existing, previousInterface = null, dns = dns, isRoutingReload = isRoutingReload)
+                sendTunFd(pfd = existing, previousInterface = null, dns = requestedDns, isRoutingReload = isRoutingReload)
                 return
             }
 
@@ -271,7 +279,7 @@ class TunVpnService : VpnService() {
             }
 
             var validDnsServers = 0
-            dns.split(",")
+            requestedDns.split(",")
                 .map { it.trim() }
                 .filter { it.isNotEmpty() && !it.contains(":") }
                 .forEach { dnsServer ->
@@ -301,7 +309,7 @@ class TunVpnService : VpnService() {
                     }
                     .toSet()
                 if (installedIncluded.isEmpty()) {
-                    if (serverRule == null || userSelected.isNotEmpty()) {
+                    if (serverRule == null || serverRule.packages.any(String::isNotBlank)) {
                         failVpn("Whitelist пуст: выберите хотя бы одно установленное приложение")
                         return
                     } else {
@@ -369,7 +377,7 @@ class TunVpnService : VpnService() {
                     vpnInterface = pfd
                     tunFd = pfd.fd
                     activeClientIp = clientIp
-                    activeDns = dns
+                    activeDns = requestedDns
                     true
                 }
             }
@@ -381,9 +389,9 @@ class TunVpnService : VpnService() {
             if (!isRoutingReload && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
                 runCatching { setUnderlyingNetworks(null) }
             }
-            Log.d(TAG, "VPN interface established: IP=$clientIp DNS=$dns fd=$tunFd (reason: $reason)")
+            Log.d(TAG, "VPN interface established: IP=$clientIp DNS=$requestedDns fd=$tunFd (reason: $reason)")
 
-            sendTunFd(pfd, previousInterface, dns, isRoutingReload)
+            sendTunFd(pfd, previousInterface, requestedDns, isRoutingReload)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

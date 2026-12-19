@@ -11,8 +11,9 @@ import 'panel_peer.dart';
 const _bridge = MethodChannel('csqtt/android');
 
 class ServersScreen extends StatefulWidget {
-  const ServersScreen({super.key, required this.onAdd});
+  const ServersScreen({super.key, required this.onAdd, this.onManage});
   final VoidCallback onAdd;
+  final VoidCallback? onManage;
 
   @override
   State<ServersScreen> createState() => _ServersScreenState();
@@ -20,6 +21,9 @@ class ServersScreen extends StatefulWidget {
 
 class _ServersScreenState extends State<ServersScreen> {
   late Future<List<Map<String, dynamic>>> _servers = _load();
+  late Future<Map<String, dynamic>?> _active = _bridge.invokeMapMethod(
+    'server',
+  );
 
   Future<List<Map<String, dynamic>>> _load() async {
     final result = await _bridge.invokeMapMethod<String, dynamic>(
@@ -30,7 +34,10 @@ class _ServersScreenState extends State<ServersScreen> {
         .toList();
   }
 
-  void _reload() => setState(() => _servers = _load());
+  void _reload() => setState(() {
+    _servers = _load();
+    _active = _bridge.invokeMapMethod('server');
+  });
 
   void _open(Map<String, dynamic> row) {
     final host = (row['host'] as String).trim();
@@ -79,57 +86,119 @@ class _ServersScreenState extends State<ServersScreen> {
   @override
   Widget build(BuildContext context) => FutureBuilder(
     future: _servers,
-    builder: (context, snap) => ListView(
-      padding: const EdgeInsets.only(bottom: 24),
-      children: [
-        Row(
-          children: [
-            const Expanded(child: Text('Мои серверы', style: v2Heading)),
-            IconButton(
-              onPressed: _reload,
-              icon: const Icon(Icons.refresh),
-              tooltip: 'Обновить список',
+    builder: (context, snap) {
+      final ready = snap.connectionState == ConnectionState.done;
+      final rows = snap.data ?? const <Map<String, dynamic>>[];
+      final empty = ready && !snap.hasError && rows.isEmpty;
+      return CustomScrollView(
+        slivers: [
+          SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: _openAddress,
+                        icon: const Icon(Icons.link),
+                        label: const Text('Открыть панель по адресу'),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: _reload,
+                      icon: const Icon(Icons.refresh),
+                      tooltip: 'Обновить список',
+                    ),
+                  ],
+                ),
+                if (widget.onManage != null)
+                  FutureBuilder(
+                    future: _active,
+                    builder: (context, snap) {
+                      final active = snap.data;
+                      final host = active?['host'] as String?;
+                      if (host == null || host.isEmpty)
+                        return const SizedBox.shrink();
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: CsqttPanel(
+                          padding: EdgeInsets.zero,
+                          child: ListTile(
+                            leading: const Icon(Icons.dns_outlined),
+                            title: Text(active?['name'] as String? ?? host),
+                            subtitle: Text('Управление сервером · $host'),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: widget.onManage,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+
+                const SizedBox(height: 12),
+                if (empty && widget.onManage == null)
+                  OutlinedButton.icon(
+                    onPressed: widget.onAdd,
+                    icon: const Icon(Icons.add),
+                    label: const Text('Добавить сервер'),
+                  ),
+              ],
             ),
-          ],
-        ),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            FilledButton.tonalIcon(
-              onPressed: widget.onAdd,
-              icon: const Icon(Icons.add),
-              label: const Text('Добавить сервер'),
-            ),
-            OutlinedButton.icon(
-              onPressed: _openAddress,
-              icon: const Icon(Icons.link),
-              label: const Text('Открыть по адресу'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        if (snap.connectionState != ConnectionState.done)
-          const Center(child: CircularProgressIndicator())
-        else if (snap.hasError)
-          const Text('Не удалось прочитать список. Нажмите «Обновить список».')
-        else if (snap.data!.isEmpty)
-          const Text(
-            'После деплоя панель появится здесь. Можно также открыть её по HTTPS-адресу.',
-          )
-        else
-          for (final row in snap.data!)
-            Card(
-              child: ListTile(
-                onTap: () => _open(row),
-                title: Text(row['name']?.toString() ?? 'Сервер'),
-                subtitle: Text('${row['host']}:${row['port']}'),
-                leading: const Icon(Icons.dns_outlined),
-                trailing: const Icon(Icons.chevron_right),
+          ),
+          if (!ready)
+            const SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (snap.hasError)
+            const SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(
+                child: Text(
+                  'Не удалось прочитать список. Нажмите «Обновить список».',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            )
+          else if (empty)
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 24,
+                  ),
+                  child: Text(
+                    'Пусто…\nДобавьте свой сервер через плюсик.',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                ),
+              ),
+            )
+          else
+            SliverPadding(
+              padding: const EdgeInsets.only(bottom: 24),
+              sliver: SliverList.list(
+                children: [
+                  for (final row in rows)
+                    Card(
+                      child: ListTile(
+                        onTap: () => _open(row),
+                        title: Text(row['name']?.toString() ?? 'Сервер'),
+                        subtitle: Text('${row['host']}:${row['port']}'),
+                        leading: const Icon(Icons.dns_outlined),
+                        trailing: const Icon(Icons.chevron_right),
+                      ),
+                    ),
+                ],
               ),
             ),
-      ],
-    ),
+        ],
+      );
+    },
   );
 }
 
@@ -168,7 +237,7 @@ class _PanelScreenState extends State<PanelScreen> {
   final _pin = TextEditingController();
   PanelApi? _api;
   PanelPeerProxy? _proxy;
-  PanelPeerConfig? _route;
+  List<PanelPeerConfig> _route = const [];
   bool _usePeer = false, _busy = false, _authorized = false;
   String? _error;
   List<Map<String, dynamic>> _clients = [], _groups = [];
@@ -213,10 +282,38 @@ class _PanelScreenState extends State<PanelScreen> {
 
   Future<void> _peer(bool value) async {
     if (_busy) return;
-    if (value && _route == null) {
-      final config = await showOwnerPeerConfig(context);
-      if (!mounted || config == null || _busy) return;
-      _route = config;
+    if (value) {
+      final uri = _address;
+      if (!_isPanelUrl(uri) || uri!.port != 443) {
+        _snack(context, 'Укажите HTTPS-адрес панели, входящей в P2P-сеть.');
+        return;
+      }
+      final raw = await _bridge.invokeMethod<String>('peerDirectory');
+      if (!mounted || _busy) return;
+      final data = raw == null ? null : jsonDecode(raw) as Map<String, dynamic>;
+      final panels = data?['panels'] as Map<String, dynamic>? ?? const {};
+      final panel = panels.entries
+          .where((row) => row.value['host'] == uri.host)
+          .firstOrNull;
+      if (panel == null) {
+        _snack(context, 'Эта панель пока недоступна через P2P.');
+        return;
+      }
+      final nodes = data?['nodes'] as List? ?? const [];
+      _route = [
+        for (final node in nodes)
+          PanelPeerConfig(
+            brokerHost: node['host'] as String,
+            brokerPort: node['port'] as int,
+            certificate: node['certificate'] as String,
+            alias: panel.key,
+            token: panel.value['owner'] as String,
+          ),
+      ];
+      if (_route.isEmpty) {
+        _snack(context, 'Нет доступных P2P-координаторов.');
+        return;
+      }
     }
     setState(() {
       _closeSession();
@@ -261,7 +358,7 @@ class _PanelScreenState extends State<PanelScreen> {
       final pass = _password.text;
       final fingerprint = _pin.text.trim();
       if (_usePeer) {
-        final proxy = PanelPeerProxy(_route!, uri);
+        final proxy = PanelPeerProxy.pool(_route, uri);
         _proxy = proxy;
         await proxy.start();
         if (!mounted) {
@@ -436,7 +533,7 @@ class _PanelScreenState extends State<PanelScreen> {
         title: const Text('Использовать P2P'),
         subtitle: Text(
           _usePeer
-              ? 'Через привязанного пира, без прямого отката'
+              ? 'Поиск первого доступного пира в сети'
               : 'Прямое HTTPS-подключение',
         ),
         value: _usePeer,
@@ -718,82 +815,4 @@ Future<Map<String, String>?> _fields(
       ],
     ),
   );
-}
-
-Future<PanelPeerConfig?> showOwnerPeerConfig(BuildContext context) async {
-  final values = await _fields(context, 'Маршрут через P2P', const [
-    _Field('broker', 'Публичный домен координатора'),
-    _Field(
-      'port',
-      'TLS-порт координатора',
-      initial: '443',
-      keyboard: TextInputType.number,
-    ),
-    _Field('alias', 'Выданный идентификатор панели'),
-    _Field('token', 'Токен владельца', secret: true),
-  ]);
-  if (values == null || !context.mounted) return null;
-  try {
-    return _peerConfig(values);
-  } catch (_) {
-    _snack(context, 'Проверьте домен, TLS-порт, идентификатор и токен.');
-    return null;
-  }
-}
-
-PanelPeerConfig _peerConfig(Map<String, String> values) {
-  final host = values['broker']!.trim(),
-      alias = values['alias']!.trim(),
-      token = values['token']!.trim();
-  final port = int.parse(values['port']!.trim());
-  if (!RegExp(r'^[A-Za-z0-9][A-Za-z0-9.-]{0,253}$').hasMatch(host) ||
-      !RegExp(r'^[A-Za-z0-9_-]{1,64}$').hasMatch(alias) ||
-      !RegExp(r'^[A-Za-z0-9_-]{24,128}$').hasMatch(token) ||
-      port < 1 ||
-      port > 65535) {
-    throw const FormatException('peer configuration');
-  }
-  return PanelPeerConfig(
-    brokerHost: host,
-    brokerPort: port,
-    alias: alias,
-    token: token,
-  );
-}
-
-Future<PanelPeerVolunteer?> showVolunteerPeerConfig(
-  BuildContext context,
-) async {
-  final values = await _fields(context, 'Включить ретрансляцию', const [
-    _Field('broker', 'Публичный домен координатора'),
-    _Field(
-      'port',
-      'TLS-порт координатора',
-      initial: '443',
-      keyboard: TextInputType.number,
-    ),
-    _Field('alias', 'Выданный идентификатор панели'),
-    _Field('token', 'Отдельный токен пира', secret: true),
-    _Field('ip', 'Публичный IP разрешённой панели'),
-    _Field(
-      'panelPort',
-      'HTTPS-порт панели',
-      initial: '46002',
-      keyboard: TextInputType.number,
-    ),
-  ]);
-  if (values == null || !context.mounted) return null;
-  try {
-    return PanelPeerVolunteer(
-      _peerConfig(values),
-      panelIp: values['ip']!.trim(),
-      panelPort: int.parse(values['panelPort']!.trim()),
-    );
-  } catch (_) {
-    _snack(
-      context,
-      'Проверьте настройки. Панель должна иметь разрешённый публичный IP.',
-    );
-    return null;
-  }
 }

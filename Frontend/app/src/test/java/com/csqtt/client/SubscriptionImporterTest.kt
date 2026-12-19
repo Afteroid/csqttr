@@ -1,6 +1,6 @@
 package com.csqtt.client
 
-import com.csqtt.client.ui.legacy.utils.encryptCsqttPayload
+import com.csqtt.client.encryptCsqttPayload
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals

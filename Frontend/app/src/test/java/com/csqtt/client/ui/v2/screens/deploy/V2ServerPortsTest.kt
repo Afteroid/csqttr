@@ -1,4 +1,4 @@
-package com.csqtt.client.ui.v2.screens.deploy
+package com.csqtt.client
 
 import org.junit.Assert.assertEquals
 import org.junit.Test

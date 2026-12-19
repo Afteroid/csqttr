@@ -63,7 +63,7 @@ Future<T?> _sheet<T>(BuildContext context, String title, Widget body) =>
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: Colors.transparent,
-      barrierColor: Colors.black54,
+      barrierColor: Colors.black38,
       builder: (context) {
         final colors = CsqttColors.of(context);
         return Padding(
@@ -74,7 +74,7 @@ Future<T?> _sheet<T>(BuildContext context, String title, Widget body) =>
             color: colors.bottomSurface,
             radius: 24,
             grouped: false,
-            sigma: 14,
+            sigma: 22,
             pauseBlurDuringTransition: true,
             child: BackdropGroup(
               child: SafeArea(
@@ -343,8 +343,17 @@ class _SubscriptionState extends State<_Subscription> {
               child: ListView.builder(
                 shrinkWrap: true,
                 itemCount: nodes.length,
-                itemBuilder: (_, i) =>
-                    ListTile(dense: true, title: Text(nodes[i].toString())),
+                itemBuilder: (_, i) => Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: CsqttPanel(
+                    padding: EdgeInsets.zero,
+                    child: ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.dns_outlined),
+                      title: Text(nodes[i].toString()),
+                    ),
+                  ),
+                ),
               ),
             ),
         ],
@@ -475,9 +484,10 @@ Future<bool?> showConnectionForm(
   BuildContext context,
   _Data defaults, {
   required bool add,
-}) => glassDialog<bool>(
+}) => _sheet<bool>(
   context,
-  (_) => _ConnectionForm(defaults: defaults, add: add),
+  add ? 'Новый профиль' : 'Редактирование профиля',
+  _ConnectionForm(defaults: defaults, add: add),
 );
 
 class _ConnectionForm extends StatefulWidget {
@@ -550,70 +560,64 @@ class _ConnectionFormState extends State<_ConnectionForm> {
   }
 
   @override
-  Widget build(BuildContext context) => SingleChildScrollView(
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      spacing: 12,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    spacing: 12,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      field('name', 'Имя профиля'),
+      Row(
+        spacing: 8,
+        children: [
+          Expanded(
+            child: field('host', 'IP или домен', type: TextInputType.url),
+          ),
+          SizedBox(
+            width: 86,
+            child: field('port', 'Порт', type: TextInputType.number),
+          ),
+        ],
+      ),
+      field('password', 'Пароль подключения'),
+      CsqttPanel(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 2),
+        child: Column(
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [const Text('Потоки'), Text('$workers')],
+            ),
+            Slider(
+              value: workers.toDouble(),
+              min: 10,
+              max: maximum.toDouble(),
+              divisions: maximum > 10 ? (maximum - 10) ~/ 10 : null,
+              label: '$workers',
+              onChanged: busy || maximum == 10
+                  ? null
+                  : (value) => setState(() => workers = value.round()),
+            ),
+          ],
+        ),
+      ),
+      if (error != null)
         Text(
-          widget.add ? 'Новый профиль' : 'Редактирование профиля',
-          style: Theme.of(context).textTheme.titleLarge,
+          error!,
+          style: TextStyle(color: Theme.of(context).colorScheme.error),
         ),
-        field('name', 'Имя профиля'),
-        Row(
-          spacing: 8,
-          children: [
-            Expanded(
-              child: field('host', 'IP или домен', type: TextInputType.url),
+      Row(
+        spacing: 8,
+        children: [
+          Expanded(
+            child: TextButton(
+              onPressed: busy ? null : () => Navigator.pop(context),
+              child: const Text('Отмена'),
             ),
-            SizedBox(
-              width: 86,
-              child: field('port', 'Порт', type: TextInputType.number),
-            ),
-          ],
-        ),
-        field('password', 'Пароль подключения'),
-        CsqttPanel(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 2),
-          child: Column(
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [const Text('Потоки'), Text('$workers')],
-              ),
-              Slider(
-                value: workers.toDouble(),
-                min: 10,
-                max: maximum.toDouble(),
-                divisions: maximum > 10 ? (maximum - 10) ~/ 10 : null,
-                label: '$workers',
-                onChanged: busy || maximum == 10
-                    ? null
-                    : (value) => setState(() => workers = value.round()),
-              ),
-            ],
           ),
-        ),
-        if (error != null)
-          Text(
-            error!,
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
-          ),
-        Row(
-          spacing: 8,
-          children: [
-            Expanded(
-              child: TextButton(
-                onPressed: busy ? null : () => Navigator.pop(context),
-                child: const Text('Отмена'),
-              ),
-            ),
-            Expanded(child: _primary(context, 'Сохранить', busy ? null : save)),
-          ],
-        ),
-      ],
-    ),
+          Expanded(child: _primary(context, 'Сохранить', busy ? null : save)),
+        ],
+      ),
+    ],
   );
 }
 
@@ -793,7 +797,9 @@ class _CustomTurnSettingsState extends State<_CustomTurnSettings> {
       error = null;
     });
     try {
-      await _android.invokeMethod<void>('saveCustomTurnIps', {'ips': controller.text.trim()});
+      await _android.invokeMethod<void>('saveCustomTurnIps', {
+        'ips': controller.text.trim(),
+      });
       if (mounted) Navigator.pop(context);
     } on PlatformException catch (e) {
       setState(() => error = e.message ?? 'Не удалось сохранить');
@@ -827,8 +833,15 @@ class _CustomTurnSettingsState extends State<_CustomTurnSettings> {
           ),
         ),
         if (error != null)
-          Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-        _primary(context, busy ? 'Сохранение…' : 'Сохранить', busy ? null : _save),
+          Text(
+            error!,
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        _primary(
+          context,
+          busy ? 'Сохранение…' : 'Сохранить',
+          busy ? null : _save,
+        ),
       ],
     );
   }
@@ -871,25 +884,13 @@ class _MaxBindingState extends State<_MaxBinding> {
   Future<void> _bind() async {
     setState(() => busy = true);
     try {
-      final result = await _android.invokeMethod<String>('maxBind');
-      if (result == null || !mounted) return;
-      final accepted = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Оставить эту привязку?'),
-          content: Text(result),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Нет')),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Да')),
-          ],
-        ),
-      );
-      if (accepted == true && mounted) {
-        await _android.invokeMethod<void>('maxSaveBinding', {'groupUrl': result});
-        _load();
-      }
+      await _android.invokeMethod<String>('maxBind');
+      await _load();
     } on PlatformException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'Ошибка')));
+      if (mounted)
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.message ?? 'Ошибка')));
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -901,7 +902,10 @@ class _MaxBindingState extends State<_MaxBinding> {
       await _android.invokeMethod<void>('maxUnbind');
       _load();
     } on PlatformException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'Ошибка')));
+      if (mounted)
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.message ?? 'Ошибка')));
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -915,19 +919,233 @@ class _MaxBindingState extends State<_MaxBinding> {
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 8,
       children: [
-        Text(groupUrl ?? 'Группа не выбрана', style: Theme.of(context).textTheme.bodySmall, maxLines: 2, overflow: TextOverflow.ellipsis),
+        Text(
+          groupUrl ?? 'Группа не выбрана',
+          style: Theme.of(context).textTheme.bodySmall,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
         const SizedBox(height: 8),
-        Wrap(spacing: 8, runSpacing: 4, children: [
-          OutlinedButton.icon(
-            onPressed: busy ? null : _bind,
-            icon: const Icon(Icons.link, size: 18),
-            label: Text(groupUrl != null ? 'Изменить привязку' : 'Привязать'),
-          ),
-          if (groupUrl != null)
-            TextButton(onPressed: busy ? null : _unbind, child: const Text('Отвязать')),
-        ]),
-        if (busy) ...[const SizedBox(height: 8), const LinearProgressIndicator()],
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            OutlinedButton.icon(
+              onPressed: busy ? null : _bind,
+              icon: const Icon(Icons.link, size: 18),
+              label: Text(groupUrl != null ? 'Изменить привязку' : 'Привязать'),
+            ),
+            if (groupUrl != null)
+              TextButton(
+                onPressed: busy ? null : _unbind,
+                child: const Text('Отвязать'),
+              ),
+          ],
+        ),
+        if (busy) ...[
+          const SizedBox(height: 8),
+          const LinearProgressIndicator(),
+        ],
       ],
     );
   }
+}
+
+Future<void> showConfigTransfer(
+  BuildContext context, {
+  bool routingOnly = false,
+}) => _sheet<void>(
+  context,
+  'Импорт и экспорт',
+  _ConfigTransfer(routingOnly: routingOnly),
+);
+
+class _ConfigTransfer extends StatefulWidget {
+  const _ConfigTransfer({required this.routingOnly});
+  final bool routingOnly;
+
+  @override
+  State<_ConfigTransfer> createState() => _ConfigTransferState();
+}
+
+class _ConfigTransferState extends State<_ConfigTransfer> {
+  bool busy = false;
+  String? status;
+
+  Future<void> transfer(bool importing) async {
+    setState(() {
+      busy = true;
+      status = null;
+    });
+    try {
+      final args = <String, Object?>{'routingOnly': widget.routingOnly};
+      if (importing) {
+        final clipboard = await Clipboard.getData(Clipboard.kTextPlain);
+        args['json'] = clipboard?.text ?? '';
+        await _android.invokeMethod<bool>('importConfig', args);
+      } else {
+        final json = await _android.invokeMethod<String>('exportConfig', args);
+        if (json != null) await Clipboard.setData(ClipboardData(text: json));
+      }
+      if (mounted)
+        setState(
+          () => status = importing
+              ? 'Настройки импортированы'
+              : 'Настройки скопированы',
+        );
+    } on PlatformException catch (error) {
+      if (mounted) setState(() => status = error.message);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      ListTile(
+        title: const Text('Скопировать настройки'),
+        enabled: !busy,
+        onTap: busy ? null : () => transfer(false),
+      ),
+      ListTile(
+        title: const Text('Импортировать из буфера обмена'),
+        enabled: !busy,
+        onTap: busy ? null : () => transfer(true),
+      ),
+      if (status != null) Text(status!),
+    ],
+  );
+}
+
+Future<void> showDeployActions(BuildContext context) =>
+    _sheet<void>(context, 'Управление сервером', const _DeployActions());
+
+class _DeployActions extends StatefulWidget {
+  const _DeployActions();
+
+  @override
+  State<_DeployActions> createState() => _DeployActionsState();
+}
+
+class _DeployActionsState extends State<_DeployActions> {
+  String? status;
+  bool busy = false;
+
+  Future<void> run(String operation) async {
+    if (operation == 'install') {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Установить или обновить CSQTTR?'),
+          content: const Text(
+            'Приложение проверит текущую установку на выбранном сервере.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Отмена'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Продолжить'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || confirmed != true) return;
+    }
+    setState(() {
+      busy = true;
+      status = null;
+    });
+    try {
+      final result = await _android.invokeMethod<String>('deployAction', {
+        'operation': operation,
+      });
+      if (mounted) setState(() => status = result);
+    } on PlatformException catch (error) {
+      if (mounted) setState(() => status = error.message ?? 'Ошибка SSH');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      ListTile(
+        title: const Text('Проверить сервер'),
+        enabled: !busy,
+        onTap: busy ? null : () => run('check'),
+      ),
+      ListTile(
+        title: const Text('Установить или обновить'),
+        enabled: !busy,
+        onTap: busy ? null : () => run('install'),
+      ),
+      if (busy) const LinearProgressIndicator(),
+      if (status != null) Text(status!),
+    ],
+  );
+}
+
+Future<void> showVkAccounts(BuildContext context) =>
+    _sheet<void>(context, 'Аккаунты VK', const _VkAccounts());
+
+class _VkAccounts extends StatefulWidget {
+  const _VkAccounts();
+
+  @override
+  State<_VkAccounts> createState() => _VkAccountsState();
+}
+
+class _VkAccountsState extends State<_VkAccounts> {
+  late Future<_Data> accounts = _fetch('vkAccounts');
+  bool busy = false;
+  String? error;
+
+  Future<void> run(String method, [Map<String, Object?>? arguments]) async {
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      await _android.invokeMethod<void>(method, arguments);
+      if (mounted) setState(() => accounts = _fetch('vkAccounts'));
+    } on PlatformException catch (failure) {
+      if (mounted) setState(() => error = failure.message ?? 'Ошибка VK');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<_Data>(
+    future: accounts,
+    builder: (context, result) => Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (result.hasError) const Text('Не удалось загрузить аккаунты'),
+        for (final id in (result.data?['ids'] as List<Object?>? ?? const []))
+          ListTile(
+            title: Text('VK $id'),
+            onTap: busy ? null : () => run('vkSelectAccount', {'id': id}),
+            trailing: IconButton(
+              tooltip: 'Удалить аккаунт',
+              onPressed: busy ? null : () => run('vkRemoveAccount', {'id': id}),
+              icon: const Icon(Icons.logout),
+            ),
+          ),
+        ListTile(
+          title: const Text('Войти в VK'),
+          onTap: busy ? null : () => run('vkLogin', {'choose': true}),
+        ),
+        if (busy) const LinearProgressIndicator(),
+        if (error != null) Text(error!),
+      ],
+    ),
+  );
 }

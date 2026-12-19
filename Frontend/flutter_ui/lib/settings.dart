@@ -19,7 +19,7 @@ class SettingsScreen extends StatelessWidget {
     super.key,
     required this.data,
     required this.onChange,
-    required this.onNative,
+    required this.onAction,
     required this.onRepository,
     required this.tunnelBusy,
     this.peerEnabled = false,
@@ -29,7 +29,7 @@ class SettingsScreen extends StatelessWidget {
 
   final Map<Object?, Object?> data;
   final ChangeSetting onChange;
-  final ValueChanged<String> onNative;
+  final Future<void> Function(String) onAction;
   final VoidCallback onRepository;
   final bool tunnelBusy;
   final bool peerEnabled, peerVpnRunning;
@@ -122,7 +122,7 @@ class SettingsScreen extends StatelessWidget {
                     !peerEnabled
                         ? 'Выкл. Устройство не публикуется в сети.'
                         : peerVpnRunning
-                        ? 'Разрешено только для указанной панели.'
+                        ? 'Устройство доступно как пир для панелей сети.'
                         : 'Ожидает подключения CSQTTR VPN.',
                   ),
                 ),
@@ -174,7 +174,12 @@ class SettingsScreen extends StatelessWidget {
               _action(
                 'VK авторизация',
                 data['vkAuthorized'] == true ? 'Аккаунты' : 'Войти',
-                () => onNative('vk'),
+                () async {
+                  if (!tunnelBusy) {
+                    await showVkAccounts(context);
+                    await onAction('refresh');
+                  }
+                },
               ),
             _option(
               context,
@@ -185,13 +190,14 @@ class SettingsScreen extends StatelessWidget {
                 if (data['linkHasHashes'] != true) 'auto_js': 'Авто ВК',
                 'workspace': 'VK Workspace',
                 'max': 'MAX',
+                'dion': 'Дион',
               },
               enabled: !tunnelBusy,
               fallback: 'Выбрать',
               info: () => _info(
                 context,
                 'Режим работы',
-                'Режим получения данных подключения VK для текущего профиля.',
+                'Сервис, через который текущий профиль получает данные подключения.',
               ),
             ),
             _option(context, 'Маскировка', 'srtp', const {
@@ -211,6 +217,19 @@ class SettingsScreen extends StatelessWidget {
                 'Транспорт соединения с TURN. Gooby доступен в режиме TCP.',
               ),
             ),
+            _option(
+              context,
+              'DNS для VPN',
+              'vpnDns',
+              const {'server': 'Как на сервере', 'cloudflare': 'Cloudflare'},
+              enabled: !tunnelBusy,
+              fallback: 'Как на сервере',
+              info: () => _info(
+                context,
+                'DNS для VPN',
+                'Эта настройка действует только для текущего профиля. DNS-запросы остаются внутри VPN.',
+              ),
+            ),
             if (data['transport'] == 'tcp_tls') ...[
               _toggle('Gooby', 'gooby', enabled: !tunnelBusy),
               if (data['gooby'] == true)
@@ -227,12 +246,42 @@ class SettingsScreen extends StatelessWidget {
                   fallback: 'Текущая',
                 ),
             ],
-            if (data['auth'] == 'max')
+            if (data['auth'] == 'dion')
               _action(
-                'Привязка MAX',
-                'Настроить',
-                () => showMaxBinding(context),
+                'Аккаунт Диона',
+                data['dionAuthorized'] == true ? 'Подключён' : 'Войти',
+                () {
+                  if (!tunnelBusy) {
+                    if (data['dionAuthorized'] != true) {
+                      onAction('dionLogin');
+                    } else {
+                      showDialog<void>(
+                        context: context,
+                        builder: (dialog) => AlertDialog(
+                          title: const Text('Аккаунт Диона'),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(dialog),
+                              child: const Text('Закрыть'),
+                            ),
+                            TextButton(
+                              onPressed: () {
+                                Navigator.pop(dialog);
+                                onAction('dionLogout');
+                              },
+                              child: const Text('Выйти'),
+                            ),
+                          ],
+                        ),
+                      );
+                    }
+                  }
+                },
               ),
+            if (data['auth'] == 'max')
+              _action('Привязка MAX', 'Настроить', () {
+                if (!tunnelBusy) showMaxBinding(context);
+              }),
             if (data['participant'] != true)
               _action(
                 'TURN подсети',
@@ -262,8 +311,32 @@ class SettingsScreen extends StatelessWidget {
               'dark': 'Тёмная',
               'light': 'Светлая',
             }, fallback: 'Светлая'),
-            _action('Импорт и экспорт', 'Открыть', () => onNative('settings')),
-            _action('О проекте', null, () => onNative('about')),
+            _action(
+              'Импорт и экспорт',
+              'Открыть',
+              () => showConfigTransfer(context),
+            ),
+            _action(
+              'О проекте',
+              null,
+              () => showAboutDialog(
+                context: context,
+                applicationName: 'CSQTTR',
+                applicationVersion: data['version'] as String?,
+                children: [
+                  TextButton(
+                    onPressed: onRepository,
+                    child: const Text('Репозиторий проекта'),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Команда проекта\n'
+                    'amurcanov, Sanity Protocol, Fikisq, luminescq, '
+                    'Endlad7373, w3struk, Afteroid и ttrroyy',
+                  ),
+                ],
+              ),
+            ),
             _action('Доп. ссылки', null, () => showCommunityLinks(context)),
             Padding(
               padding: const EdgeInsets.only(top: 32),

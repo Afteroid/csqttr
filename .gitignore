@@ -23,3 +23,21 @@ Backend/rust-server/dist/
 
 /Output/
 __pycache__/
+
+# Generated builds and local tool caches
+Output/
+.dart_tool/
+.flutter-plugins-dependencies
+.cxx/
+.externalNativeBuild/
+.gradle-user-home/
+.pytest_cache/
+.venv/
+
+# Local credentials and machine-specific settings
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+/Frontend/app/src/main/assets/panel_rendezvous.json

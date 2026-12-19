@@ -1,6 +1,6 @@
 package com.csqtt.client
 
-import com.csqtt.client.ui.v2.screens.logs.filterLogEntry
+import com.csqtt.client.filterLogEntry
 import org.junit.Assert.*
 import org.junit.Test
 

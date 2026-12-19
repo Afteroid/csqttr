@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'palette.dart';
 
-const glassTintOpacity = .66;
+const glassTintOpacity = .43;
 
 class Glass extends StatelessWidget {
   const Glass({
@@ -11,7 +11,7 @@ class Glass extends StatelessWidget {
     required this.child,
     required this.color,
     this.radius = 32,
-    this.sigma = 11,
+    this.sigma = 19,
     this.grouped = true,
     this.pauseBlurDuringTransition = false,
   });
@@ -32,7 +32,15 @@ class Glass extends StatelessWidget {
         MediaQuery.highContrastOf(context);
     final content = Material(
       color: reduceMotion ? color : color.withValues(alpha: glassTintOpacity),
-      child: RepaintBoundary(child: child),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(radius),
+          border: Border.all(
+            color: CsqttColors.of(context).textPrimary.withValues(alpha: .13),
+          ),
+        ),
+        child: RepaintBoundary(child: child),
+      ),
     );
     if (reduceMotion || sigma == 0) {
       return ClipRRect(
@@ -103,7 +111,7 @@ class GlassIconButton extends StatelessWidget {
       child: Glass(
         color: CsqttColors.of(context).bottomSurface,
         radius: 22,
-        sigma: blur ? 11 : 0,
+        sigma: blur ? 19 : 0,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: onTap,

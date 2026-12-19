@@ -1,7 +1,5 @@
 package com.csqtt.client
 
-import com.csqtt.client.ui.legacy.utils.normalizeCsqttPower
-import com.csqtt.client.ui.legacy.utils.parseCsqttLink
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext

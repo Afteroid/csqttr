@@ -2,8 +2,8 @@ package com.csqtt.client
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.csqtt.client.ui.legacy.createSSHClient
-import com.csqtt.client.ui.legacy.writeDeployScript
+import com.csqtt.client.createSSHClient
+import com.csqtt.client.writeDeployScript
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals

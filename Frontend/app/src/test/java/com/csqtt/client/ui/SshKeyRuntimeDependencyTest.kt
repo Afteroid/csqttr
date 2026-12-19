@@ -1,4 +1,4 @@
-package com.csqtt.client.ui.legacy
+package com.csqtt.client
 
 import org.junit.Assert.assertNotNull
 import org.junit.Test

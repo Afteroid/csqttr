@@ -14,6 +14,13 @@ internal object QuickTunnelAction {
 internal suspend fun buildQuickStartIntent(context: Context): Intent? {
     val store = SettingsStore(context.applicationContext)
     val source = resolveConnectionSource(store) ?: return null
+    val authMode = store.vkAuthMode.first()
+    if (authMode == CsqttConstants.VkAuth.MODE_DION || authMode == CsqttConstants.VkAuth.MODE_MAX) {
+        require(WebTurnAccounts(context).account(authMode) != null) {
+            if (authMode == CsqttConstants.VkAuth.MODE_DION) "Войдите в Дион в настройках"
+            else "Войдите в MAX и привяжите группу в настройках"
+        }
+    }
     return Intent(context, TunnelService::class.java).apply {
         action = QuickTunnelAction.START
         putExtra("peer", source.peer)
@@ -27,7 +34,7 @@ internal suspend fun buildQuickStartIntent(context: Context): Intent? {
         putExtra("sni", store.sni.first())
         putExtra("connection_password", source.password)
         putExtra("protocol", store.protocol.first())
-        putExtra("vk_auth_mode", store.vkAuthMode.first())
+        putExtra("vk_auth_mode", authMode)
         putExtra("captcha_mode", store.captchaMode.first())
         putExtra("captcha_solve_method", store.captchaSolveMethod.first())
         putExtra("fingerprint", store.selectedFingerprint.first())
@@ -51,7 +58,13 @@ internal suspend fun toggleTunnelFromQuickAction(context: Context, openMain: () 
         openMain()
         return
     }
-    val startIntent = buildQuickStartIntent(context)
+    val startIntent = try {
+        buildQuickStartIntent(context)
+    } catch (error: IllegalArgumentException) {
+        context.showRaisedToast(error.message.orEmpty(), Toast.LENGTH_LONG)
+        openMain()
+        return
+    }
     if (startIntent == null) {
         context.showRaisedToast("Заполните настройки подключения в CSQTT", Toast.LENGTH_LONG)
         openMain()

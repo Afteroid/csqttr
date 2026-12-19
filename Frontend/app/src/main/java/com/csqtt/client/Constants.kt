@@ -132,13 +132,7 @@ object CsqttConstants {
         const val VERSION_PREFIX = "v1:"
     }
 
-    object Dion {
-        const val REDIRECT_URI = "csqtt://dion-callback"
-        const val AUTH_URL = "https://dion.ru/auth"
-        const val TOKEN_URL = "https://api.dion.ru/oauth/token"
-        const val CLIENT_ID = "csqtt"
-        const val SCOPE = "openid profile email turn"
-    }
+
 
     object VkAutoHash {
         const val MODE_MANUAL = "manual"

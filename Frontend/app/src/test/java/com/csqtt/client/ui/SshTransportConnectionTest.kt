@@ -1,4 +1,4 @@
-package com.csqtt.client.ui.legacy
+package com.csqtt.client
 
 import java.io.IOException
 import java.net.SocketTimeoutException

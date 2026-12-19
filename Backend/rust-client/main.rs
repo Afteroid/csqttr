@@ -17,6 +17,7 @@ mod stream_diagnostics;
 mod namegen;
 mod obfs;
 mod packet;
+mod panel_peer;
 mod profiles;
 mod protocol;
 mod repair;
@@ -350,8 +351,8 @@ async fn run(arguments: Arguments) -> Result<i32> {
         js_calls = Some(started.active);
         js_credential_broker = Some(started.credential_broker);
         hashes
-    } else if max_mode {
-        String::new() // No hashes needed for MAX mode
+    } else if max_mode || dion_mode {
+        String::new()
     } else {
         arguments.vk.clone()
     };
@@ -359,7 +360,7 @@ async fn run(arguments: Arguments) -> Result<i32> {
         .into_iter()
         .take(MAX_VK_HASHES)
         .collect();
-    if hashes.is_empty() && !max_mode {
+    if hashes.is_empty() && !max_mode && !dion_mode {
         bail!("[КЛИЕНТ] Нет хешей VK");
     }
     let workers = if arguments.exact_workers {
@@ -492,14 +493,19 @@ async fn run(arguments: Arguments) -> Result<i32> {
     let stats_task = tokio::spawn(stats.clone().run(events.clone(), cancel.clone()));
     let (config_tx, mut config_rx) = tokio::sync::mpsc::channel::<String>(32);
     let config_events = events.clone();
+    let peer_cancel = cancel.clone();
     let config_task = tokio::spawn(async move {
         let mut last_config = None;
+        let mut peer_directory = std::env::var_os("CSQTT_P2P_DIRECTORY");
         while let Some(config) = config_rx.recv().await {
             if last_config.as_deref() == Some(config.as_str()) {
                 continue;
             }
             if let Some(value) = config.strip_prefix("TUNCONF:") {
                 dns::mark_tunnel_active();
+                if let Some(path) = peer_directory.take() {
+                    tokio::spawn(panel_peer::run(path.into(), peer_cancel.clone()));
+                }
                 let mut fields = value.splitn(3, ':');
                 let ip = fields.next().unwrap_or_default();
                 let dns = fields.next().unwrap_or_default();

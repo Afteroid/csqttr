@@ -8,9 +8,11 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   final nativeDestinations = <Object?>[];
+  final savedRouting = <Object?>[];
   setUp(() {
-    SharedPreferences.setMockInitialValues({'peer_consent_notice_v1': true});
+    SharedPreferences.setMockInitialValues({'peer_consent_notice_v2': true});
     nativeDestinations.clear();
+    savedRouting.clear();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(android, (call) async {
           switch (call.method) {
@@ -39,6 +41,17 @@ void main() {
               };
             case 'resource':
               return {'active': false};
+            case 'apps':
+              return [
+                {
+                  'package': 'ru.ozon.app.android',
+                  'label': 'OZON',
+                  'system': false,
+                },
+              ];
+            case 'saveRouting':
+              savedRouting.add(call.arguments);
+              return null;
             case 'routing':
               return {'ipBlackList': '192.0.2.1,192.0.2.2'};
             default:
@@ -48,7 +61,7 @@ void main() {
     const codec = StandardMethodCodec();
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    for (final name in ['csqtt/state', 'csqtt/logs']) {
+    for (final name in ['csqtt/state', 'csqtt/logs', 'csqtt/import']) {
       messenger.setMockMethodCallHandler(MethodChannel(name), (call) async {
         if (call.method == 'listen' && name == 'csqtt/logs') {
           await messenger.handlePlatformMessage(
@@ -99,6 +112,126 @@ void main() {
     );
   });
 
+  testWidgets(
+    'filters counts and clears the current tab before native refresh',
+    (tester) async {
+      await tester.pumpWidget(const CsqttApp());
+      await tester.pumpAndSettle();
+      await tester.tap(find.bySemanticsLabel('Логи'));
+      await tester.pumpAndSettle();
+      expect(find.text('Инфо 30'), findsOneWidget);
+      await tester.tap(find.text('Инфо 30'));
+      await tester.pumpAndSettle();
+      expect(find.text('Поток готов'), findsNothing);
+      await tester.tap(find.text('Инфо 30'));
+      await tester.pumpAndSettle();
+      expect(find.text('Поток готов'), findsOneWidget);
+      await tester.tap(find.byTooltip('Очистить логи'));
+      await tester.pumpAndSettle();
+      expect(find.text('Поток готов'), findsNothing);
+      expect(find.text('Инфо 0'), findsOneWidget);
+      expect(find.text('Активных: 3'), findsOneWidget);
+
+      const codec = StandardMethodCodec();
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      await messenger.handlePlatformMessage(
+        'csqtt/logs',
+        codec.encodeSuccessEnvelope({
+          'stats': 'Активных: 3',
+          'entries': [
+            {'id': 5, 'message': '[СЕТЬ] Поток готов', 'count': 30},
+            {'id': 6, 'message': '[WARN] Новый лог', 'level': 'WARN'},
+          ],
+        }),
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Поток готов'), findsNothing);
+      expect(find.text('Новый лог'), findsOneWidget);
+      expect(find.text('Предупреждения 1'), findsOneWidget);
+    },
+  );
+
+  testWidgets('swipes between connection and logs in both directions', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const CsqttApp());
+    await tester.pumpAndSettle();
+    expect(find.text('Мой профиль'), findsOneWidget);
+    await tester.dragFrom(const Offset(600, 300), const Offset(-300, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('Поток готов'), findsOneWidget);
+    await tester.dragFrom(const Offset(200, 300), const Offset(300, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('Мой профиль'), findsOneWidget);
+  });
+
+  testWidgets('sends an app blacklist rule when the routing sheet closes', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const CsqttApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel('Роутинг'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Маршрутизация приложений'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OZON'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Закрыть'));
+    await tester.pumpAndSettle();
+    expect(savedRouting, [containsPair('blackList', 'ru.ozon.app.android')]);
+    expect(savedRouting.single, containsPair('kind', 'app'));
+    expect(savedRouting.single, containsPair('white', false));
+  });
+
+  testWidgets('rotates on connect and pulses at two-second intervals', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const CsqttApp());
+    await tester.pumpAndSettle();
+    const codec = StandardMethodCodec();
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    Future<void> state(Map<String, bool> data) async {
+      await messenger.handlePlatformMessage(
+        'csqtt/state',
+        codec.encodeSuccessEnvelope(data),
+        (_) {},
+      );
+      await tester.pump();
+    }
+
+    await state({'starting': true});
+    bool flowerChild(Widget? child) => child is SizedBox && child.width == 188;
+    final rotation = find.byWidgetPredicate(
+      (widget) => widget is RotationTransition && flowerChild(widget.child),
+    );
+    expect(rotation, findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(
+      tester.widget<RotationTransition>(rotation).turns.value,
+      closeTo(.25, .02),
+    );
+
+    await state({'running': true});
+    final pulse = find.byWidgetPredicate(
+      (widget) => widget is ScaleTransition && flowerChild(widget.child),
+    );
+    expect(pulse, findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    expect(
+      tester.widget<ScaleTransition>(pulse).scale.value,
+      closeTo(1.08, .01),
+    );
+    await tester.pump(const Duration(seconds: 2));
+    expect(tester.widget<ScaleTransition>(pulse).scale.value, closeTo(1, .01));
+
+    await state({});
+    expect(rotation, findsNothing);
+    expect(pulse, findsNothing);
+  });
+
   testWidgets('shows VK Workspace and Gooby in settings', (tester) async {
     await tester.pumpWidget(const CsqttApp());
     await tester.pumpAndSettle();
@@ -118,7 +251,9 @@ void main() {
     expect(find.text('Gooby'), findsOneWidget);
   });
 
-  testWidgets('VK mode picker offers only the supported modes', (tester) async {
+  testWidgets('mode picker offers Dion and MAX immediately in Flutter', (
+    tester,
+  ) async {
     await tester.pumpWidget(const CsqttApp());
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Настройки'));
@@ -132,6 +267,8 @@ void main() {
     await tester.tap(workMode);
     await tester.pumpAndSettle();
     expect(find.text('Авто ВК'), findsOneWidget);
+    expect(find.text('Дион'), findsOneWidget);
+    expect(find.text('MAX'), findsOneWidget);
     expect(find.widgetWithText(ListTile, 'Авто'), findsOneWidget);
     expect(find.text('Капча'), findsNothing);
     expect(find.text('Авто API'), findsNothing);

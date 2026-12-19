@@ -2,7 +2,7 @@ package com.csqtt.client
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.csqtt.client.ui.legacy.writeDeployScript
+import com.csqtt.client.writeDeployScript
 import java.io.File
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

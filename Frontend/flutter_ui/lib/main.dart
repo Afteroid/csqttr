@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'components.dart';
@@ -14,7 +15,6 @@ import 'palette.dart';
 import 'settings.dart';
 import 'routing.dart';
 import 'servers.dart';
-import 'panel_peer.dart';
 
 typedef Data = Map<Object?, Object?>;
 
@@ -146,9 +146,8 @@ class _CsqttAppState extends State<CsqttApp> with WidgetsBindingObserver {
 
 enum PageTab {
   connection('Подключение', 'house'),
-  servers('Серверы', 'dns'),
   logs('Логи', 'terminal'),
-  deploy('Деплой', 'cloud'),
+  deploy('Сервер', 'cloud'),
   routing('Роутинг', 'routing');
 
   const PageTab(this.title, this.icon);
@@ -177,78 +176,87 @@ class _ShellState extends State<Shell> {
   PageTab selected = PageTab.connection;
   bool inSettings = false;
   int serverRevision = 0;
+  double swipeDistance = 0;
   final addProfileAnchor = GlobalKey();
-  PanelPeerVolunteer? _peerVolunteer;
+
+  StreamSubscription<dynamic>? _links;
+
+  Future<void> _confirmImport(String link) async {
+    if (!mounted) return;
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Импорт профиля CSQTTR'),
+        content: const Text('Добавить профиль из открытой ссылки?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Импортировать'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (accepted == true) await action('importProfile', {'link': link});
+    await action('dismissImport');
+  }
 
   @override
   void initState() {
     super.initState();
-    widget.tunnel.addListener(_syncPeer);
+    _links = const EventChannel('csqtt/import').receiveBroadcastStream().listen(
+      (event) {
+        if (event is String) unawaited(_confirmImport(event));
+      },
+      onError: (Object _) {},
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) => _showPeerNotice());
   }
 
   Future<void> _showPeerNotice() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      if (!mounted || prefs.getBool('peer_consent_notice_v1') == true) return;
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('P2P для управления панелью'),
-          content: const Text(
-            'Ретрансляция выключена. Если включить её в настройках, ваше устройство сможет пересылать зашифрованные запросы к одной заранее указанной панели, только пока включён CSQTTR VPN. Это может расходовать трафик; выключить можно в любой момент.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Понятно'),
-            ),
-          ],
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted || prefs.getBool('peer_consent_notice_v2') == true) return;
+    final disable = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Вы участвуете в P2P'),
+        content: const Text(
+          'Пока включён CSQTTR VPN, устройство помогает другим пользователям '
+          'передавать зашифрованные запросы к панелям сети. '
+          'Участие можно отключить здесь или в настройках.',
         ),
-      );
-      await prefs.setBool('peer_consent_notice_v1', true);
-    } catch (_) {
-      /* A missing prefs service must not block launch. */
-    }
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Отключить'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Понятно'),
+          ),
+        ],
+      ),
+    );
+    if (disable == true && mounted) await _setPeer(false);
+    await prefs.setBool('peer_consent_notice_v2', true);
   }
 
-  void _syncPeer() => _peerVolunteer?.update(
-    enabled: true,
-    vpnRunning:
-        widget.tunnel.value['running'] == true &&
-        widget.tunnel.value['stopping'] != true,
-  );
-
-  Future<void> _setPeer(bool enabling) async {
-    if (!enabling) {
-      setState(() {
-        _peerVolunteer?.close();
-        _peerVolunteer = null;
-      });
-      return;
-    }
-    final v = await showVolunteerPeerConfig(context);
-    if (!mounted || v == null) {
-      v?.close();
-      return;
-    }
-    setState(() {
-      _peerVolunteer?.close();
-      _peerVolunteer = v;
-    });
-    _syncPeer();
-  }
+  Future<void> _setPeer(bool enabling) =>
+      action('setting', {'key': 'peerEnabled', 'value': enabling});
 
   @override
   void dispose() {
-    widget.tunnel.removeListener(_syncPeer);
-    _peerVolunteer?.close();
+    unawaited(_links?.cancel());
     super.dispose();
   }
 
   Future<void> action(String name, [Data? data]) async {
     try {
-      await android.invokeMethod<void>(name, data);
+      if (name != 'refresh') await android.invokeMethod<void>(name, data);
       if (name != 'toggle') await widget.refresh();
     } on PlatformException catch (error) {
       if (mounted)
@@ -263,7 +271,6 @@ class _ShellState extends State<Shell> {
     final settings = widget.settings;
     final tabs = [
       PageTab.connection,
-      if (settings['owner'] == true) PageTab.servers,
       if (settings['owner'] == true || settings['showLogs'] == true)
         PageTab.logs,
       if (settings['owner'] == true) PageTab.deploy,
@@ -273,13 +280,12 @@ class _ShellState extends State<Shell> {
     final palette = CsqttColors.of(context);
     final body = switch (tab) {
       PageTab.connection => connection(settings),
-      PageTab.servers => ServersScreen(onAdd: addServer),
       PageTab.logs => const LogScreen(),
       PageTab.routing => const RoutingScreen(),
-      PageTab.deploy => DeployScreen(
+      PageTab.deploy => ServersScreen(
         key: ValueKey(serverRevision),
-        onOpen: openServer,
         onAdd: addServer,
+        onManage: openServer,
       ),
     };
     final brightness = Theme.of(context).brightness == Brightness.dark
@@ -327,7 +333,31 @@ class _ShellState extends State<Shell> {
                                 )
                               : inSettings
                               ? settingsScreen()
-                              : body,
+                              : GestureDetector(
+                                  behavior: HitTestBehavior.translucent,
+                                  onHorizontalDragStart: (_) =>
+                                      swipeDistance = 0,
+                                  onHorizontalDragUpdate: (event) =>
+                                      swipeDistance += event.primaryDelta ?? 0,
+                                  onHorizontalDragEnd: (event) {
+                                    final velocity = event.primaryVelocity ?? 0;
+                                    if (swipeDistance.abs() < 65 &&
+                                        velocity.abs() < 450)
+                                      return;
+                                    final direction =
+                                        (swipeDistance.abs() >= 65
+                                                ? swipeDistance
+                                                : velocity) <
+                                            0
+                                        ? 1
+                                        : -1;
+                                    final next = tabs.indexOf(tab) + direction;
+                                    if (next >= 0 && next < tabs.length) {
+                                      setState(() => selected = tabs[next]);
+                                    }
+                                  },
+                                  child: body,
+                                ),
                         ),
                         if (!inSettings)
                           Padding(
@@ -346,7 +376,7 @@ class _ShellState extends State<Shell> {
     );
   }
 
-  void openServer() => unawaited(action('native', {'destination': 'deploy'}));
+  void openServer() => unawaited(showDeployActions(context));
 
   Future<void> addServer() async {
     if (await showServerForm(context) == true && mounted) {
@@ -357,11 +387,7 @@ class _ShellState extends State<Shell> {
 
   Widget header(PageTab tab) {
     final colors = CsqttColors.of(context);
-    final title = inSettings
-        ? 'Настройки'
-        : tab == PageTab.deploy
-        ? 'Сервер'
-        : tab.title;
+    final title = inSettings ? 'Настройки' : tab.title;
     return SizedBox(
       height: 64,
       child: Stack(
@@ -566,14 +592,19 @@ class _ShellState extends State<Shell> {
                                     ? addProfile()
                                     : action('toggle'),
                           child: RepaintBoundary(
-                            child: SizedBox.square(
-                              dimension: 188,
-                              child: CustomPaint(
-                                painter: _Flower(
-                                  palette.flower,
-                                  palette.onContrast,
-                                  active,
-                                  settings['flower'] as List<double>?,
+                            child: _ConnectionMotion(
+                              starting: starting && !stopping && !paused,
+                              running:
+                                  running && !starting && !stopping && !paused,
+                              child: SizedBox.square(
+                                dimension: 188,
+                                child: CustomPaint(
+                                  painter: _Flower(
+                                    palette.flower,
+                                    palette.onContrast,
+                                    active,
+                                    settings['flower'] as List<double>?,
+                                  ),
                                 ),
                               ),
                             ),
@@ -582,7 +613,15 @@ class _ShellState extends State<Shell> {
                       ),
                       const SizedBox(height: 28),
                       Text(
-                        active ? 'Подключено' : 'Отключено',
+                        stopping
+                            ? 'Остановка'
+                            : paused
+                            ? 'Пауза'
+                            : starting
+                            ? 'Подключение'
+                            : running
+                            ? 'Подключено'
+                            : 'Отключено',
                         style: const TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.w800,
@@ -595,8 +634,8 @@ class _ShellState extends State<Shell> {
                             ? 'Остановка…'
                             : paused
                             ? 'Автопауза при Wi-Fi'
-                            : starting && !running
-                            ? 'Подключение…'
+                            : starting
+                            ? 'Устанавливаем соединение…'
                             : running
                             ? '${uptime ~/ 3600}:${((uptime ~/ 60) % 60).toString().padLeft(2, '0')}:${(uptime % 60).toString().padLeft(2, '0')}'
                             : profile != null
@@ -661,7 +700,22 @@ class _ShellState extends State<Shell> {
                 children: [
                   for (final item in profiles)
                     ListTile(
-                      title: Text(item['name'] as String? ?? ''),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      leading: Icon(
+                        item['slot'] == settings['active']
+                            ? Icons.check_circle_outline
+                            : Icons.dns_outlined,
+                        size: 20,
+                      ),
+                      title: Text(
+                        item['name'] as String? ?? '',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      selectedTileColor: palette.surfaceElevated,
+                      selectedColor: palette.textPrimary,
                       selected: item['slot'] == settings['active'],
                       trailing: IconButton(
                         tooltip: 'Редактировать',
@@ -788,7 +842,11 @@ class _ShellState extends State<Shell> {
       if (await showSubscription(context) == true && mounted)
         await widget.refresh();
     } else if (choice == 'qr') {
-      await action('native', {'destination': choice});
+      final link = await Navigator.of(context).push<String>(
+        MaterialPageRoute(builder: (context) => const _ScanProfile()),
+      );
+      if (mounted && link != null)
+        await action('importProfile', {'link': link});
     }
   }
 
@@ -813,14 +871,81 @@ class _ShellState extends State<Shell> {
           state['stopping'] == true,
       onChange: (key, value, {bool ack = false}) =>
           action('setting', {'key': key, 'value': value, if (ack) 'ack': true}),
-      onNative: (destination) =>
-          unawaited(action('native', {'destination': destination})),
+      onAction: (method) => action(method),
       onRepository: () => action('repository'),
-      peerEnabled: _peerVolunteer != null,
+      peerEnabled: widget.settings['peerEnabled'] != false,
       peerVpnRunning: state['running'] == true && state['stopping'] != true,
       onPeerChange: _setPeer,
     ),
   );
+}
+
+class _ConnectionMotion extends StatefulWidget {
+  const _ConnectionMotion({
+    required this.starting,
+    required this.running,
+    required this.child,
+  });
+
+  final bool starting;
+  final bool running;
+  final Widget child;
+
+  @override
+  State<_ConnectionMotion> createState() => _ConnectionMotionState();
+}
+
+class _ConnectionMotionState extends State<_ConnectionMotion>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController motion = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 2),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _update();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ConnectionMotion oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.starting != oldWidget.starting ||
+        widget.running != oldWidget.running)
+      _update();
+  }
+
+  void _update() {
+    motion.reset();
+    if (MediaQuery.disableAnimationsOf(context)) return;
+    if (widget.starting) {
+      motion.repeat();
+    } else if (widget.running) {
+      motion.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    motion.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.starting)
+      return RotationTransition(turns: motion, child: widget.child);
+    if (widget.running) {
+      return ScaleTransition(
+        scale: motion
+            .drive(CurveTween(curve: Curves.easeInOut))
+            .drive(Tween(begin: 1.0, end: 1.08)),
+        child: widget.child,
+      );
+    }
+    return widget.child;
+  }
 }
 
 class _Flower extends CustomPainter {
@@ -871,114 +996,31 @@ class _Flower extends CustomPainter {
       curves != old.curves;
 }
 
-class DeployScreen extends StatefulWidget {
-  const DeployScreen({super.key, required this.onOpen, required this.onAdd});
-  final VoidCallback onOpen;
-  final VoidCallback onAdd;
+class _ScanProfile extends StatefulWidget {
+  const _ScanProfile();
+
   @override
-  State<DeployScreen> createState() => _DeployScreenState();
+  State<_ScanProfile> createState() => _ScanProfileState();
 }
 
-class _DeployScreenState extends State<DeployScreen> {
-  late final server = fetch('server');
+class _ScanProfileState extends State<_ScanProfile> {
+  bool scanned = false;
 
   @override
-  Widget build(BuildContext context) {
-    final colors = CsqttColors.of(context);
-    return FutureBuilder<Data>(
-      future: server,
-      builder: (context, result) {
-        final data = result.data;
-        if (data != null &&
-            data['host'] is String &&
-            (data['host']! as String).isNotEmpty) {
-          return ListView(
-            children: [
-              CsqttPanel(
-                onTap: widget.onOpen,
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  spacing: 14,
-                  children: [
-                    Icon(Icons.dns_outlined, color: colors.accent),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            data['name'] as String? ?? 'Сервер',
-                            style: v2Heading,
-                          ),
-                          Text(
-                            data['host']! as String,
-                            style: TextStyle(color: colors.textSecondary),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const Icon(Icons.chevron_right, size: 18),
-                  ],
-                ),
-              ),
-            ],
-          );
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Сканировать QR-код')),
+    body: MobileScanner(
+      onDetect: (capture) {
+        if (scanned) return;
+        for (final barcode in capture.barcodes) {
+          final value = barcode.rawValue;
+          if (value != null && value.toLowerCase().startsWith('csqtt://')) {
+            scanned = true;
+            Navigator.pop(context, value);
+            return;
+          }
         }
-        return Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: colors.accentSoft,
-                  shape: BoxShape.circle,
-                ),
-                child: SizedBox.square(
-                  dimension: 68,
-                  child: Icon(
-                    Icons.dns_outlined,
-                    size: 28,
-                    color: colors.accent,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'Сервер не добавлен',
-                style: v2Heading,
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Добавьте данные VPS для деплоя и управления',
-                style: TextStyle(fontSize: 14, color: colors.textSecondary),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 36),
-              FrostButton(
-                height: 54,
-                radius: 14,
-                color: colors.accent,
-                onTap: widget.onAdd,
-                padding: const EdgeInsets.symmetric(horizontal: 26),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 10,
-                  children: [
-                    Icon(Icons.add, size: 20, color: colors.onAccent),
-                    Text(
-                      'Добавить сервер',
-                      style: v2Label.copyWith(
-                        color: colors.onAccent,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        );
       },
-    );
-  }
+    ),
+  );
 }

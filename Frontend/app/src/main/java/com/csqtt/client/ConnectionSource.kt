@@ -1,7 +1,5 @@
 package com.csqtt.client
 
-import com.csqtt.client.ui.legacy.utils.parseCsqttLink
-import com.csqtt.client.ui.legacy.utils.peerAddress
 import kotlinx.coroutines.flow.first
 
 data class ConnectionSource(

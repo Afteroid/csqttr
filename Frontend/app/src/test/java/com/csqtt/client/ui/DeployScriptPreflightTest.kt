@@ -1,4 +1,4 @@
-package com.csqtt.client.ui.legacy
+package com.csqtt.client
 
 import java.io.File
 import org.junit.Assert.assertFalse
@@ -16,8 +16,8 @@ class DeployScriptPreflightTest {
 
     private fun deployOperations(): String {
         val candidates = listOf(
-            File("app/src/main/java/com/csqtt/client/ui/legacy/DeployOperations.kt"),
-            File("src/main/java/com/csqtt/client/ui/legacy/DeployOperations.kt"),
+            File("app/src/main/java/com/csqtt/client/DeployOperations.kt"),
+            File("src/main/java/com/csqtt/client/DeployOperations.kt"),
         )
         return candidates.first(File::isFile).readText().replace("\r\n", "\n")
     }

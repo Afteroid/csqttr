@@ -14,6 +14,7 @@ class PanelPeerConfig {
     required this.brokerPort,
     required this.alias,
     required this.token,
+    this.certificate,
   }) {
     if (brokerHost.isEmpty ||
         brokerHost.length > 253 ||
@@ -30,10 +31,22 @@ class PanelPeerConfig {
   final int brokerPort;
   final String alias;
   final String token;
+  final String? certificate;
 
   // Default trust roots and broker hostname verification are required.
-  Future<SecureSocket> _connect() =>
-      SecureSocket.connect(brokerHost, brokerPort, timeout: _connectTimeout);
+  Future<SecureSocket> _connect() {
+    final pem = certificate;
+    final trust = pem == null
+        ? null
+        : (SecurityContext(withTrustedRoots: false)
+            ..setTrustedCertificatesBytes(utf8.encode(pem)));
+    return SecureSocket.connect(
+      brokerHost,
+      brokerPort,
+      context: trust,
+      timeout: _connectTimeout,
+    );
+  }
 
   Future<void> _introduce(Socket socket, String role) async {
     socket.add(ascii.encode('$role $alias $token\n'));
@@ -92,9 +105,13 @@ Future<void> _pipe(_Reader a, Socket toA, _Reader b, Socket toB) async {
 /// A local transport adapter, not an HTTP reverse proxy. Dart's HttpClient
 /// establishes the actual HTTPS session with the panel, not the peer or broker.
 class PanelPeerProxy {
-  PanelPeerProxy(this.config, Uri panel) : _authority = _panelAuthority(panel);
+  PanelPeerProxy(PanelPeerConfig config, Uri panel)
+    : this.pool([config], panel);
 
-  final PanelPeerConfig config;
+  PanelPeerProxy.pool(this.configs, Uri panel)
+    : _authority = _panelAuthority(panel);
+
+  final List<PanelPeerConfig> configs;
   final String _authority;
   ServerSocket? _server;
   bool _closed = false;
@@ -160,14 +177,8 @@ class PanelPeerProxy {
         }
         throw const FormatException('Oversized CONNECT header');
       })().timeout(_connectTimeout);
-      remote = await config._connect();
+      (remote, response) = await _availableRelay();
       if (_closed) return;
-      _sockets.add(remote);
-      response = _Reader(remote);
-      await config._introduce(remote, 'owner');
-      if (await response.line(128).timeout(_connectTimeout) != 'OK') {
-        throw const FormatException('No relay available');
-      }
       acknowledged = true;
       local.write('HTTP/1.1 200 Connection Established\r\n\r\n');
       await local.flush().timeout(_connectTimeout);
@@ -188,6 +199,51 @@ class PanelPeerProxy {
       if (response != null) unawaited(response.close());
       _sessions--;
     }
+  }
+
+  Future<(Socket, _Reader)> _availableRelay() async {
+    if (configs.isEmpty) throw const FormatException('No relay configured');
+    final winner = Completer<(Socket, _Reader)>();
+    final waiting = <Socket>{};
+    var remaining = configs.length;
+    for (final config in configs) {
+      unawaited(() async {
+        Socket? socket;
+        _Reader? reader;
+        var won = false;
+        try {
+          socket = await config._connect();
+          if (_closed || winner.isCompleted) return;
+          waiting.add(socket);
+          _sockets.add(socket);
+          reader = _Reader(socket);
+          await config._introduce(socket, 'owner');
+          if (await reader.line(128).timeout(_connectTimeout) != 'OK' ||
+              _closed ||
+              winner.isCompleted)
+            return;
+          won = true;
+          waiting.remove(socket);
+          winner.complete((socket, reader));
+          for (final other in waiting) {
+            other.destroy();
+          }
+        } catch (_) {
+          // Other entries remain eligible until one peer is ready.
+        } finally {
+          if (!won) {
+            waiting.remove(socket);
+            _sockets.remove(socket);
+            socket?.destroy();
+            if (reader != null) unawaited(reader.close());
+          }
+          if (--remaining == 0 && !winner.isCompleted) {
+            winner.completeError(const FormatException('No relay available'));
+          }
+        }
+      }());
+    }
+    return winner.future;
   }
 
   void close() {

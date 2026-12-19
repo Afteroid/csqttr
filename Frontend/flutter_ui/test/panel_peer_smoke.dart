@@ -136,7 +136,18 @@ Future<void> sslSmoke() async {
           );
     });
     final url = Uri.parse('https://panel.example:8443');
-    proxy = PanelPeerProxy(config, url);
+    final offline = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final offlinePort = offline.port;
+    await offline.close();
+    proxy = PanelPeerProxy.pool([
+      PanelPeerConfig(
+        brokerHost: 'localhost',
+        brokerPort: offlinePort,
+        alias: config.alias,
+        token: config.token,
+      ),
+      config,
+    ], url);
     await proxy.start();
     final s = await Socket.connect(InternetAddress.loopbackIPv4, proxy.port);
     var received = '';

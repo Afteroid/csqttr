@@ -34,7 +34,7 @@ JDK, Android SDK/NDK и Rust для Windows-сборки устанавлива�
 ## Android
 
 Нужны Flutter 3.50.3 в `PATH`, JDK 21, Android SDK Platform 37 (`platforms;android-37.0`),
-Android SDK Platform 36 (`platforms;android-36`) для Flutter-модуля,
+Android SDK Platform 36 (`platforms;android-36`) и 35 (`platforms;android-35`) для Flutter-модуля и его плагинов,
 Build Tools 36.0.0, NDK r28c (`ndk;28.2.13676358`), CMake 3.22.1 и `cargo-ndk`.
 Для 32-битного LuaJIT при сборке armeabi-v7a на Ubuntu x86_64 нужен `gcc-multilib`.
 
@@ -70,9 +70,9 @@ adb install -r Output/android/flutter-preview/app-arm64-v8a-debug.apk
 ```
 
 Эта сборка устанавливается отдельным пакетом `csqttr.quic.amurcanov.flutterdev`.
-Flutter открывает экран подключения, логи, роутинг и часть настроек.
-Расширенные настройки, VK OAuth, QR и управление сервером пока открываются
-в Android-интерфейсе. `--frame-timing` выводит замеры рендера в `adb logcat`.
+Обычная и тестовая сборки используют Flutter для экранов приложения. Для входа
+в Дион, MAX и VK приложение показывает страницы провайдеров в Android WebView.
+`--frame-timing` выводит замеры рендера в `adb logcat`.
 
 ## Релизы в GitHub Actions
 

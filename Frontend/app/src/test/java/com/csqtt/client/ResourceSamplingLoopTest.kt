@@ -1,6 +1,6 @@
 package com.csqtt.client
 
-import com.csqtt.client.ui.v2.monitor.ResourceSamplingLoop
+import com.csqtt.client.ResourceSamplingLoop
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent

@@ -42,8 +42,6 @@ val releaseSigningProblems = mutableListOf<String>().apply {
 }
 val releaseSigningReady = releaseSigningProblems.isEmpty()
 
-val flutterUi = providers.gradleProperty("csqtt.flutterUi").orNull == "true"
-
 val supportedAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64")
 val selectedAbis = providers.gradleProperty("csqtt.abis").orNull
     ?.split(',')?.map(String::trim)?.filter(String::isNotEmpty)?.distinct()
@@ -71,7 +69,6 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        buildConfigField("boolean", "FLUTTER_UI", flutterUi.toString())
         applicationId = "csqttr.quic.amurcanov"
         minSdk = 26
         targetSdk = 37
@@ -176,16 +173,6 @@ android {
     }
 
     sourceSets {
-        if (flutterUi) {
-            getByName("debug") {
-                manifest.srcFile("src/flutterPreview/AndroidManifest.xml")
-                kotlin.directories.add("src/flutterPreview/kotlin")
-            }
-            getByName("release") {
-                manifest.srcFile("src/flutter/AndroidManifest.xml")
-                kotlin.directories.add("src/flutterPreview/kotlin")
-            }
-        }
         getByName("main") {
             jniLibs.directories.add("src/main/jniLibs")
         }
@@ -209,19 +196,19 @@ tasks.configureEach {
 }
 
 dependencies {
-    if (flutterUi) {
-        debugImplementation("com.csqtt.client.flutter_ui:flutter_debug:1.0")
-        releaseImplementation("com.csqtt.client.flutter_ui:flutter_release:1.0")
-    }
+    debugImplementation("com.csqtt.client.flutter_ui:flutter_debug:1.0")
+    releaseImplementation("com.csqtt.client.flutter_ui:flutter_release:1.0")
     implementation("androidx.core:core-ktx:1.19.0")
+    implementation("androidx.webkit:webkit:1.12.1")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("org.msgpack:msgpack-core:0.9.9")
+    implementation("org.lz4:lz4-java:1.8.0")
     implementation(platform("androidx.compose:compose-bom:2026.08.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
-    implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3:1.5.0-alpha28")
     implementation("androidx.graphics:graphics-shapes:1.0.1")
-    implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
@@ -234,10 +221,6 @@ dependencies {
     implementation("org.bouncycastle:bcprov-jdk18on:1.85")
     implementation("org.bouncycastle:bcpkix-jdk18on:1.85")
     implementation("org.bouncycastle:bcutil-jdk18on:1.85")
-    implementation("androidx.camera:camera-camera2:1.4.1")
-    implementation("androidx.camera:camera-lifecycle:1.4.1")
-    implementation("androidx.camera:camera-view:1.4.1")
-    implementation("com.google.zxing:core:3.5.3")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
@@ -246,7 +229,4 @@ dependencies {
 
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
-    androidTestImplementation(platform("androidx.compose:compose-bom:2026.08.00"))
-    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
-    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

@@ -14,6 +14,42 @@ class LogScreen extends StatefulWidget {
 
 class _LogScreenState extends State<LogScreen> {
   late final _updates = _events.receiveBroadcastStream();
+  final _enabled = {'ERR', 'WARN', 'INFO'};
+  int? _clearedThrough;
+
+  Future<void> _clear(List<Map> entries) async {
+    final prior = _clearedThrough;
+    var watermark = prior ?? -1;
+    for (final entry in entries) {
+      final id = entry['id'];
+      if (id is int && id > watermark) watermark = id;
+    }
+    setState(() => _clearedThrough = watermark);
+    try {
+      final confirmed = await _android.invokeMethod<int>('clearLogs');
+      if (mounted && confirmed != null && confirmed > (_clearedThrough ?? -1)) {
+        setState(() => _clearedThrough = confirmed);
+      }
+    } on PlatformException {
+      if (!mounted || _clearedThrough != watermark) return;
+      setState(() => _clearedThrough = prior);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Не удалось очистить логи')));
+    }
+  }
+
+  String _severity(Map entry) {
+    if (entry['error'] == true || entry['level'] == 'ERR') return 'ERR';
+    if (entry['level'] == 'WARN' ||
+        RegExp(
+          r'\[(WARN(?:ING)?|RETRY|ПРЕДУПРЕЖДЕНИЕ)\]',
+          caseSensitive: false,
+        ).hasMatch(entry['message'] as String? ?? ''))
+      return 'WARN';
+    return 'INFO';
+  }
+
   static final _tagPattern = RegExp(r'^\[([^\]]{1,24})\]\s*');
   static final _ansi = RegExp(r'\x1b\[[0-9;]*m');
 
@@ -30,7 +66,22 @@ class _LogScreenState extends State<LogScreen> {
             stream: _updates,
             builder: (context, snapshot) {
               final latest = snapshot.data as Map? ?? const {};
-              final entries = latest['entries'] as List? ?? const [];
+              final entries = (latest['entries'] as List? ?? const [])
+                  .cast<Map>()
+                  .where((entry) {
+                    final id = entry['id'];
+                    return _clearedThrough == null ||
+                        (id is int && id > _clearedThrough!);
+                  })
+                  .toList();
+              final counts = {'ERR': 0, 'WARN': 0, 'INFO': 0};
+              for (final entry in entries) {
+                final level = _severity(entry);
+                counts[level] = counts[level]! + (entry['count'] as int? ?? 1);
+              }
+              final visible = entries
+                  .where((entry) => _enabled.contains(_severity(entry)))
+                  .toList();
               return Column(
                 children: [
                   ColoredBox(
@@ -52,17 +103,45 @@ class _LogScreenState extends State<LogScreen> {
                       ),
                     ),
                   ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    child: Wrap(
+                      spacing: 5,
+                      runSpacing: 4,
+                      children: [
+                        for (final (key, label) in [
+                          ('ERR', 'Ошибки'),
+                          ('WARN', 'Предупреждения'),
+                          ('INFO', 'Инфо'),
+                        ])
+                          FilterChip(
+                            visualDensity: VisualDensity.compact,
+                            selected: _enabled.contains(key),
+                            label: Text('$label ${counts[key]}'),
+                            onSelected: (checked) => setState(() {
+                              if (checked) {
+                                _enabled.add(key);
+                              } else {
+                                _enabled.remove(key);
+                              }
+                            }),
+                          ),
+                      ],
+                    ),
+                  ),
                   Expanded(
                     child: Stack(
                       children: [
                         Positioned.fill(
                           child: ListView.separated(
                             padding: const EdgeInsets.fromLTRB(16, 16, 16, 72),
-                            itemCount: entries.length,
+                            itemCount: visible.length,
                             separatorBuilder: (_, _) =>
                                 const SizedBox(height: 4),
-                            itemBuilder: (_, i) =>
-                                line(entries[i] as Map, colors),
+                            itemBuilder: (_, i) => line(visible[i], colors),
                           ),
                         ),
                         Align(
@@ -78,8 +157,9 @@ class _LogScreenState extends State<LogScreen> {
                                 IconButton(
                                   tooltip: 'Очистить логи',
                                   icon: const Icon(Icons.delete_outline),
-                                  onPressed: () =>
-                                      _android.invokeMethod<void>('clearLogs'),
+                                  onPressed: entries.isEmpty
+                                      ? null
+                                      : () => _clear(entries),
                                 ),
                                 IconButton(
                                   tooltip: 'Скопировать логи',
@@ -134,11 +214,11 @@ class _LogScreenState extends State<LogScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 8,
         children: [
-          _pill(
-            tag.toUpperCase(),
-            entry['error'] == true ? colors.error : colors.accent,
-            colors,
-          ),
+          _pill(tag.toUpperCase(), switch (_severity(entry)) {
+            'ERR' => colors.error,
+            'WARN' => colors.warning,
+            _ => colors.accent,
+          }, colors),
           Expanded(
             child: Text(
               body,

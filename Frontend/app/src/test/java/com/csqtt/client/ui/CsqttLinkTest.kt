@@ -1,12 +1,5 @@
-package com.csqtt.client.ui.legacy
+package com.csqtt.client
 
-import com.csqtt.client.ui.legacy.utils.decryptCsqttPayload
-import com.csqtt.client.ui.legacy.utils.encryptCsqttPayload
-import com.csqtt.client.ui.legacy.utils.formatCsqttLink
-import com.csqtt.client.ui.legacy.utils.generate16CharPassword
-import com.csqtt.client.ui.legacy.utils.isValidTunnelPassword
-import com.csqtt.client.ui.legacy.utils.parseCsqttLink
-import com.csqtt.client.ui.legacy.utils.peerAddress
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

@@ -234,8 +234,6 @@ class TunnelService : Service() {
                         if (!isCurrentStart(requestGeneration)) return@launch
                         val resolvedHashes = when {
                             vkAuthMode == CsqttConstants.VkAuth.MODE_WORKSPACE -> ResolvedVkHashes("", false)
-                    vkAuthMode == CsqttConstants.VkAuth.MODE_MAX -> ResolvedVkHashes("", false)
-                    vkAuthMode == CsqttConstants.VkAuth.MODE_DION -> ResolvedVkHashes("", false)
                             vkAuthMode == CsqttConstants.VkAuth.MODE_MAX -> ResolvedVkHashes("", false)
                             vkAuthMode == CsqttConstants.VkAuth.MODE_DION -> ResolvedVkHashes("", false)
                             hashesFromLink && linkAccessToken == null && !accountAutoJs -> ResolvedVkHashes(intentHashes, false)

@@ -4,6 +4,33 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('centers a two-line message when no servers are configured', (
+    tester,
+  ) async {
+    const channel = MethodChannel('csqtt/android');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'panelServers') return {'servers': []};
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ServersScreen(onAdd: () {}, onManage: () {}),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final text = find.text('Пусто…\nДобавьте свой сервер через плюсик.');
+    expect(text, findsOneWidget);
+    expect(tester.widget<Text>(text).textAlign, TextAlign.center);
+    expect(tester.widget<Text>(text).style!.fontSize, greaterThanOrEqualTo(20));
+    expect(tester.getCenter(text).dx, 400);
+    expect(tester.getCenter(text).dy, inInclusiveRange(270, 360));
+  });
+
   testWidgets(
     'a deployed server opens in-app and the Panel button opens HTTPS',
     (tester) async {
@@ -52,9 +79,10 @@ void main() {
       expect(opened, ['https://test.example:46002/panel-id']);
       await tester.tap(find.text('Использовать P2P'));
       await tester.pumpAndSettle();
-      expect(find.text('Маршрут через P2P'), findsOneWidget);
-      await tester.tap(find.text('Отмена'));
-      await tester.pumpAndSettle();
+      expect(
+        find.text('Укажите HTTPS-адрес панели, входящей в P2P-сеть.'),
+        findsOneWidget,
+      );
       expect(
         tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
         isFalse,

@@ -1,3 +1,4 @@
+import 'features.dart' show showConfigTransfer;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -42,101 +43,95 @@ class _RoutingScreenState extends State<RoutingScreen> {
         return const Center(child: Text('Не удалось прочитать правила'));
       final data = result.data;
       if (data == null) return const Center(child: CircularProgressIndicator());
-      if (data['server'] == true) {
-        return ListView(
-          children: [
-            const CsqttPanel(
-              padding: EdgeInsets.all(20),
-              child: Text(
-                'Маршрутизация синхронизирована с сервером',
-                textAlign: TextAlign.center,
-              ),
-            ),
-          ],
-        );
-      }
       return ListView(
         padding: const EdgeInsets.only(bottom: 28),
         children: [
+          if (data['server'] == true)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 8),
+              child: Text('Правила IP и доменов заданы сервером.'),
+            ),
           for (final type in _RuleType.values)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: CsqttPanel(
-                padding: const EdgeInsets.all(12),
-                onTap: () => edit(type, data),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 4,
-                  children: [
-                    Row(
-                      spacing: 12,
-                      children: [
-                        DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: colors.contrast,
-                            shape: BoxShape.circle,
-                          ),
-                          child: SizedBox.square(
-                            dimension: 42,
-                            child: Center(
-                              child: Text(
-                                type.badge,
-                                style: TextStyle(
-                                  color: colors.onContrast,
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 10,
+            if (data['server'] != true || type == _RuleType.apps)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: CsqttPanel(
+                  padding: const EdgeInsets.all(12),
+                  onTap: () => edit(type, data),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 4,
+                    children: [
+                      Row(
+                        spacing: 12,
+                        children: [
+                          DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: colors.contrast,
+                              shape: BoxShape.circle,
+                            ),
+                            child: SizedBox.square(
+                              dimension: 42,
+                              child: Center(
+                                child: Text(
+                                  type.badge,
+                                  style: TextStyle(
+                                    color: colors.onContrast,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 10,
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                        Expanded(
-                          child: Text(
-                            type.title,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 18,
+                          Expanded(
+                            child: Text(
+                              type.title,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 18,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
                           ),
-                        ),
-                        Icon(
-                          Icons.chevron_right,
-                          size: 20,
-                          color: colors.textSecondary,
-                        ),
-                      ],
-                    ),
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: colors.surfaceElevated,
-                        borderRadius: BorderRadius.circular(26),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 6,
-                        ),
-                        child: Text(
-                          _countLabel(data, type),
-                          style: TextStyle(
+                          Icon(
+                            Icons.chevron_right,
+                            size: 20,
                             color: colors.textSecondary,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 11,
+                          ),
+                        ],
+                      ),
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: colors.surfaceElevated,
+                          borderRadius: BorderRadius.circular(26),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          child: Text(
+                            _countLabel(data, type),
+                            style: TextStyle(
+                              color: colors.textSecondary,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 11,
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ),
           CsqttPanel(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            onTap: () => _android.invokeMethod<void>('native', {
-              'destination': 'routing',
-            }),
+            onTap: () async {
+              await showConfigTransfer(context, routingOnly: true);
+              if (mounted) _refreshRules();
+            },
             child: SizedBox(
               height: 64,
               child: Row(
@@ -185,6 +180,13 @@ class _RoutingScreenState extends State<RoutingScreen> {
     return 'Настроено $count ${type.unit}';
   }
 
+  void _refreshRules() {
+    final updated = _android.invokeMapMethod<Object?, Object?>('routing');
+    setState(() {
+      rules = updated;
+    });
+  }
+
   Future<void> edit(_RuleType type, Map<Object?, Object?> data) async {
     final result = await showModalBottomSheet<Map<String, Object>>(
       context: context,
@@ -197,7 +199,7 @@ class _RoutingScreenState extends State<RoutingScreen> {
     if (result == null || !mounted) return;
     try {
       await _android.invokeMethod<void>('saveRouting', result);
-      if (mounted) setState(() => rules = _android.invokeMapMethod('routing'));
+      if (mounted) _refreshRules();
     } on PlatformException catch (error) {
       if (mounted)
         ScaffoldMessenger.of(context).showSnackBar(
@@ -232,7 +234,8 @@ class _RulesSheetState extends State<_RulesSheet> {
   void initState() {
     super.initState();
     final prefix = widget.type.key;
-    white = widget.data['${prefix}White'] == true;
+    white =
+        widget.data['server'] != true && widget.data['${prefix}White'] == true;
     templates = widget.data['templates'] == true;
     blackApps = _items(widget.data['${prefix}BlackList'] as String?).toSet();
     whiteApps = _items(widget.data['${prefix}WhiteList'] as String?).toSet();

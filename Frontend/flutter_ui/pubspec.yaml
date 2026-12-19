@@ -8,6 +8,7 @@ dependencies:
   flutter:
     sdk: flutter
   flutter_svg: ^2.2.0
+  mobile_scanner: ^7.5.0
   shared_preferences: ^2.3.0
 dev_dependencies:
   flutter_test:

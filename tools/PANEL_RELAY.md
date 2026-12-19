@@ -1,5 +1,16 @@
 # Private panel access through an enabled peer
 
+Android uses the rendezvous directory in
+`Frontend/app/src/main/assets/panel_rendezvous.json`. It lists the coordinator
+TLS certificates, enrolled panel IPs and rendezvous tokens. The app enrolls as
+a peer while the VPN is running and stores the opt-out on the device. Peers
+connect only to the enrolled panel's HTTPS port. Panel login and TLS validation
+still take place between the panel and its client.
+
+The rendezvous tokens select a queue and role. They are distributed in Android
+builds, so panel authentication must never rely on them.
+
+
 This is a standalone Linux/macOS testable transport for CSQTTR panel
 administration. It requires a **self-hosted broker** and at least one peer who
 explicitly opts in. It does not enroll anyone on first launch, implement
