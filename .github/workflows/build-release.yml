@@ -85,17 +85,6 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Set up Flutter 3.50.3
-        run: |
-          archive="$RUNNER_TEMP/flutter.tar.xz"
-          curl --fail --retry 3 --silent --show-error \
-            https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.50.3-stable.tar.xz \
-            --output "$archive"
-          echo "2e33e549e2dc61593bad95296ca55da2bae072c2d84e9c010d80a982037364ce  $archive" | sha256sum --check
-          tar -xf "$archive" -C "$RUNNER_TEMP"
-          rm "$archive"
-          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
-
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
@@ -106,10 +95,6 @@ jobs:
           sdkmanager "platforms;android-37.0" "platforms;android-36" "platforms;android-35" "build-tools;36.0.0" "ndk;${NDK_VERSION}" "cmake;3.22.1"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
-
-      - name: Resolve Flutter dependencies
-        working-directory: Frontend/flutter_ui
-        run: flutter pub get
 
       - name: Resolve Gradle plugins
         working-directory: Frontend

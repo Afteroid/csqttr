@@ -13,6 +13,8 @@
 #![allow(dead_code, unused_imports)]
 
 // ----- shared/ (crate-level modules) -----
+#[path = "../shared/ice.rs"]
+mod ice;
 #[path = "../shared/dtls.rs"]
 pub mod dtls;
 #[path = "../shared/spsc_ring.rs"]

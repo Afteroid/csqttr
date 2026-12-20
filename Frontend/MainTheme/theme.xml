@@ -1,0 +1,895 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<theme id="main" name="CSQTTR" author="Afteroid" version="3.0.0">
+  <style background="#F2F2F2" surface="#FFFFFF" text="#0A0A0A" accent="#272727" subtle="#555555" darkBackground="#0A0A0A" darkSurface="#1C1C1C" darkText="#F2F2F2" darkAccent="#D8D8D8" darkSubtle="#9A9DA3" font="assets/nunito.ttf" headingFont="assets/travels.ttf" sun="#555555" darkSun="#555555" field="#F2F2F2" darkField="#222222" sunGlyph="#F2F2F2" darkSunGlyph="#0A0A0A" glass="#FFFFFF" darkGlass="#121212" glassMenu="#F7F7F7" darkGlassMenu="#161616" outline="#D9D9D9" darkOutline="#2F2F2F" navSelected="#E0E0E0" darkNavSelected="#272727" chip="#DAE8EA" darkChip="#31494C" chipText="#16292B" darkChipText="#C9E5EB" selection="#C9C9C9" darkSelection="#606060" glassBadge="#272727" darkGlassBadge="#D8D8D8" />
+  <header>
+    <box width="fill" height="64" align="center">
+      <row height="64" gap="12" align="center" width="fill" paddingX="16">
+        <button height="44" radius="32" bg="glass" when="!page=settings&amp;!page=panel&amp;!page=about" width="111" label="V {version}" textWeight="800" action="dialog" target="version" border="outline" size="16" font="heading" bold="true" inset="20" />
+        <button width="64" height="44" radius="32" bg="glass" when="page=settings" icon="arrow_left" description="Назад" action="navigate" src="assets/icons/arrow_left.png" target="connection" tooltip="Назад" border="outline" inset="0" iconSize="22" justify="center" />
+        <button when="page=about" width="64" height="44" radius="32" bg="surface" icon="arrow_left" description="Назад" action="navigate" target="settings" src="assets/icons/arrow_left.png" inset="0" iconSize="22" />
+        <button when="page=panel" width="64" height="44" radius="32" bg="glass" border="outline" icon="arrow_left" description="Назад" action="navigate" target="deploy" src="assets/icons/arrow_left.png" inset="0" iconSize="22" />
+        <text when="page=panel" weight="1" text="{panel.name}" align="center" maxLines="1" size="18" font="heading" bold="true" />
+        <spacer when="!page=panel" weight="1" />
+        <button when="page=connection" width="44" height="44" radius="24" bg="glass" icon="speed" description="Замер ресурсов" action="dialog" target="resources" tooltip="Замер ресурсов" border="outline" inset="0" iconSize="22" justify="center" src="assets/icons/speed.png" />
+        <button when="page=connection" width="44" height="44" radius="24" bg="glass" icon="plus" description="Добавить профиль" action="dialog" target="addProfile" src="assets/icons/plus.png" tooltip="Добавить профиль" border="outline" inset="0" iconSize="22" justify="center" />
+        <button when="page=deploy" width="44" height="44" radius="24" bg="glass" icon="plus" description="Добавить сервер" action="dialog" target="addServer" src="assets/icons/plus.png" tooltip="Добавить сервер" border="outline" inset="0" iconSize="22" justify="center" />
+        <button when="!page=settings&amp;!page=panel&amp;!page=about" width="44" height="44" radius="24" bg="glass" icon="settings" description="Настройки" action="navigate" target="settings" src="assets/icons/settings.png" tooltip="Настройки" border="outline" inset="0" iconSize="22" justify="center" />
+      </row>
+      <box width="fill" height="fill" align="center">
+        <text when="page=settings" text="Настройки" size="18" bold="true" font="heading" textWeight="800" />
+        <text when="page=logs" text="Логи" size="18" bold="true" font="heading" />
+        <text when="page=deploy" text="Сервер" size="18" bold="true" font="heading" />
+        <text when="page=routing" text="Роутинг" size="18" bold="true" font="heading" />
+        <text text="О проекте" size="18" font="heading" bold="true" when="page=about" />
+      </box>
+    </box>
+  </header>
+  <tabs height="60" radius="32" padding="5" paddingX="6" paddingY="5" labels="false" bg="glass" selectedBg="navSelected" border="outline" marginX="16" marginBottom="8">
+    <tab id="connection" name="Подключение" icon="house" src="assets/icons/house.png" description="Подключение" />
+    <tab id="logs" name="Логи" icon="terminal" when="logTab" src="assets/icons/terminal.png" description="Логи" />
+    <tab id="deploy" name="Сервер" icon="cloud" when="owner" src="assets/icons/cloud.png" description="Сервер" />
+    <tab id="routing" name="Роутинг" icon="routing" src="assets/icons/routing.png" description="Роутинг" />
+  </tabs>
+  <screen id="connection" title="Подключение" paddingX="16" paddingY="0">
+    <column gap="8" height="fill" width="fill">
+      <box weight="1" align="center" width="fill">
+        <column align="center">
+          <button when="hasProfile" width="188" height="188" widget="sun" icon="sun" description="Подключить или отключить VPN" action="toggle" size="188" disabledWhen="stopping" src="assets/icons/sun.png" playSrc="assets/icons/play.png" stopSrc="assets/icons/stop.png" />
+          <button when="!hasProfile" width="188" height="188" widget="sun" icon="sun" description="Добавить профиль" action="dialog" target="addProfile" size="188" disabledWhen="stopping" src="assets/icons/sun.png" playSrc="assets/icons/play.png" stopSrc="assets/icons/stop.png" />
+          <spacer height="28" />
+          <text text="{status}" size="20" textWeight="800" lineHeight="28" />
+          <spacer height="4" />
+          <text text="{statusDetail}" size="13" color="subtle" />
+        </column>
+      </box>
+      <card height="60" radius="16" padding="14" action="toggleLocal" key="profilesExpanded">
+        <row gap="14" align="center">
+          <icon name="flame" icon="flame" size="22" src="assets/icons/flame.png" />
+          <text weight="1" text="{activeProfileName}" size="15" textWeight="700" tracking="0.5" />
+          <icon when="!field.profilesExpanded" name="up" icon="chevron_up" size="22" src="assets/icons/chevron_up.png" />
+          <icon when="field.profilesExpanded" name="down" icon="chevron_down" size="22" src="assets/icons/chevron_down.png" />
+        </row>
+      </card>
+      <card when="field.profilesExpanded" radius="16" padding="8">
+        <scroll maxHeight="200">
+          <repeat items="profiles">
+            <row gap="8">
+              <button weight="1" icon="server" label="{item.name}" action="selectProfile" arg-slot="{item.slot}" />
+              <button icon="edit" description="Редактировать" action="profile.edit" arg-slot="{item.slot}" target="editProfile" disabledWhen="busy" />
+              <button label="" action="dialog" target="removeProfile" icon="trash" description="Удалить профиль" disabledWhen="busy" arg-slot="{item.slot}" arg-name="{item.name}" />
+            </row>
+          </repeat>
+          <button label="Добавить профиль" action="dialog" target="addProfile" />
+        </scroll>
+      </card>
+    </column>
+  </screen>
+  <screen id="logs" title="Логи" paddingX="16" paddingY="0">
+    <card radius="26" padding="0" height="fill">
+      <column height="fill" width="fill">
+        <text text="{stats}" width="fill" size="12" font="mono" paddingX="16" paddingY="13.5" bg="field" radius="0" />
+        <column gap="10" width="fill" paddingX="8" paddingY="7">
+          <row gap="5" width="fill">
+            <button label="Ошибки {errorCount}" action="logs.filter" leadingChildren="true" target="ERR" selected="logErrorsEnabled" selectedBg="chip" selectedColor="chipText" bg="field" height="34" radius="8" inset="12" width="121">
+              <icon when="logErrorsEnabled" icon="check" src="assets/icons/check.png" size="15" color="chipText" />
+            </button>
+            <button label="Предупреждения {warningCount}" action="logs.filter" leadingChildren="true" target="WARN" selected="logWarningsEnabled" selectedBg="chip" selectedColor="chipText" bg="field" height="34" radius="8" inset="12" weight="1">
+              <icon when="logWarningsEnabled" icon="check" src="assets/icons/check.png" size="15" color="chipText" />
+            </button>
+          </row>
+          <button label="Инфо {infoCount}" action="logs.filter" leadingChildren="true" target="INFO" selected="logInfoEnabled" selectedBg="chip" selectedColor="chipText" bg="field" height="34" radius="8" inset="12" width="105">
+            <icon when="logInfoEnabled" icon="check" src="assets/icons/check.png" size="15" color="chipText" />
+          </button>
+        </column>
+        <scroll weight="1" gap="4" padding="16">
+          <repeat items="logs">
+            <text text="{item.message}" size="12" font="mono" />
+          </repeat>
+        </scroll>
+        <row gap="8" paddingX="18" paddingY="16" justify="end" width="fill">
+          <button icon="trash" src="assets/icons/trash.png" iconSize="22" width="40" height="44" description="Очистить логи" action="clearLogs" disabledWhen="noLogs" />
+          <button icon="copy" src="assets/icons/copy.png" iconSize="22" width="40" height="44" description="Скопировать логи" action="copyLogs" disabledWhen="noLogs" />
+        </row>
+      </column>
+    </card>
+  </screen>
+  <screen id="deploy" title="Сервер" load="panelServers,server" paddingX="16" paddingY="0">
+    <column gap="10" width="fill" height="fill">
+      <row gap="8" width="fill">
+        <button weight="1" height="46" radius="24" bg="accent" color="background" icon="plus" src="assets/icons/plus.png" label="Добавить сервер" action="dialog" target="addServer" />
+        <button width="46" height="46" radius="23" bg="surface" icon="refresh" src="assets/icons/refresh.png" description="Обновить список" action="load" target="panelServers" />
+      </row>
+      <button height="40" radius="20" width="fill" border="outline" icon="link" src="assets/icons/link.png" label="Открыть панель по адресу" action="dialog" target="openPanel" />
+      <box when="serversEmpty" weight="1" align="center" width="fill">
+        <text text="Серверов пока нет" size="18" color="subtle" />
+      </box>
+      <scroll when="!serversEmpty" weight="1" gap="8">
+        <repeat items="panelServers.servers">
+          <card padding="12" radius="20">
+            <row width="fill" gap="8">
+              <row weight="1" width="fill" gap="12" paddingY="6" when="item.configured" action="panel.openSaved" arg-slot="{item.slot}" result="panel" navigate="panel">
+                <icon icon="cloud" src="assets/icons/cloud.png" />
+                <column weight="1">
+                  <text text="{item.name}" size="16" bold="true" maxLines="1" />
+                  <text text="{item.host}:{item.port}" size="13" color="subtle" />
+                </column>
+              </row>
+              <row weight="1" width="fill" gap="12" paddingY="6" when="!item.configured" action="dialog" target="deployActions" arg-slot="{item.slot}">
+                <icon icon="cloud" src="assets/icons/cloud.png" />
+                <column weight="1">
+                  <text text="{item.name}" size="16" bold="true" maxLines="1" />
+                  <text text="{item.host} · Ожидает установки" size="13" color="subtle" />
+                </column>
+              </row>
+              <button width="42" height="40" icon="more" description="Действия с сервером" action="dialog" target="deployActions" arg-slot="{item.slot}" />
+            </row>
+          </card>
+        </repeat>
+      </scroll>
+    </column>
+  </screen>
+  <screen id="routing" title="Роутинг" load="routing" paddingX="16" paddingY="0">
+    <scroll gap="8">
+      <text when="routing.server" text="Правила IP и доменов заданы сервером." size="14" />
+      <card radius="16" padding="12" action="dialog" target="routeApp">
+        <row gap="12" align="center">
+          <text text="APP" size="10" width="42" bg="accent" color="surface" padding="10" radius="21" />
+          <text weight="1" text="Приложения" size="18" bold="true" />
+          <icon icon="chevron_right" size="20" src="assets/icons/chevron_right.png" />
+        </row>
+        <text text="{appRuleSummary}" color="subtle" size="11" />
+      </card>
+      <card when="!routing.server" radius="16" padding="12" action="dialog" target="routeIp">
+        <row gap="12" align="center">
+          <text text="IP" size="10" width="42" bg="accent" color="surface" padding="10" radius="21" />
+          <text weight="1" text="IP-адреса" size="18" bold="true" />
+          <icon icon="chevron_right" size="20" src="assets/icons/chevron_right.png" />
+        </row>
+        <text text="{ipRuleSummary}" color="subtle" size="11" />
+      </card>
+      <card when="!routing.server" radius="16" padding="12" action="dialog" target="routeDomain">
+        <row gap="12" align="center">
+          <text text="DNS" size="10" width="42" bg="accent" color="surface" padding="10" radius="21" />
+          <text weight="1" text="Домены" size="18" bold="true" />
+          <icon icon="chevron_right" size="20" src="assets/icons/chevron_right.png" />
+        </row>
+        <text text="{domainRuleSummary}" color="subtle" size="11" />
+      </card>
+      <card height="64" radius="16" padding="12" action="dialog" target="routingTransfer">
+        <text text="Импорт и экспорт правил" size="15" bold="true" />
+        <text text="Резервное копирование и перенос настроек" color="subtle" size="11" />
+      </card>
+    </scroll>
+  </screen>
+  <screen id="panel" title="Панель" paddingX="16">
+    <scroll gap="8" paddingY="8" width="fill">
+      <button width="fill" height="44" bg="glass" border="outline" radius="22" icon="link" src="assets/icons/link.png" label="Веб-панель" action="panel.browser" arg-url="{panel.url}" />
+      <column when="!panel.authorized" gap="8">
+        <text when="panel.loginError" text="{panel.loginError}" size="13" color="error" />
+        <field key="url" label="HTTPS-адрес панели" value="{panel.url}" type="uri" />
+        <field key="user" label="Логин панели" value="{panel.user}" />
+        <field key="password" label="Пароль панели" secret="true" />
+        <button label="Доверять сертификату по SHA-256" action="toggleLocal" key="panelPin" />
+        <column when="field.panelPin" gap="4">
+          <field key="pin" label="SHA-256 сертификата панели" />
+          <text text="Возьмите отпечаток из доверенной SSH-консоли, не из веб-страницы." size="12" color="subtle" />
+        </column>
+        <button label="Войти" action="panel.login" arg-url="{field.url}" arg-user="{field.user}" arg-password="{field.password}" arg-pin="{field.pin}" result="panel" clearFields="password" height="48" bg="accent" color="surface" justify="center" arg-p2p="false" />
+      </column>
+      <row when="panel.authorized" width="fill" gap="8">
+        <button weight="1" height="42" label="Конфиги" bg="glass" selected="!panel.cascadeSelected" action="panel.configs" result="panel" />
+        <button weight="1" height="42" label="Каскад" bg="glass" selected="panel.cascadeSelected" action="panel.cascade.load" result="panel" />
+      </row>
+      <column when="panel.authorized&amp;panel.cascadeSelected" gap="8" width="fill">
+        <button width="fill" height="44" bg="surface" label="Добавить SOCKS5" action="dialog" target="cascadeNew" />
+        <text when="!panel.cascade.profiles" text="Прокси пока нет" size="14" color="subtle" />
+        <button when="panel.cascade.active" label="Отключить каскад" action="panel.cascade.deactivate" result="panel" />
+        <repeat items="panel.cascade.profiles">
+          <card padding="12" radius="16" gap="6">
+            <text text="{item.name}" size="16" bold="true" />
+            <text text="Локальный SOCKS5 · {item.port}" size="13" color="subtle" />
+            <text when="item.active" text="Выбран для каскада" size="13" color="subtle" />
+            <row gap="8">
+              <button when="!item.active" label="Включить" action="panel.cascade.activate" arg-id="{item.id}" result="panel" />
+              <button label="Удалить" action="dialog" target="cascadeRemove" arg-id="{item.id}" />
+            </row>
+          </card>
+        </repeat>
+      </column>
+      <column when="panel.authorized&amp;!panel.cascadeSelected" gap="8">
+        <row gap="8" width="fill">
+          <button label="Создать конфиг" action="dialog" target="panelClientNew" weight="1" />
+          <button label="Создать группу" action="dialog" target="panelGroupNew" weight="1" />
+        </row>
+        <row gap="8" width="fill">
+          <button label="Обновить" action="panel.refresh" result="panel" weight="1" />
+          <button label="Выйти" action="panel.logout" result="panel" weight="1" />
+        </row>
+        <text text="Группы" size="20" bold="true" paddingY="8" />
+        <text text="Групп пока нет" when="!panel.groups" size="14" color="subtle" />
+        <repeat items="panel.groups">
+          <card padding="12" gap="2" radius="14">
+            <row gap="4" width="fill">
+              <button label="{item.name}" action="dialog" arg-id="{item.id}" arg-name="{item.name}" target="panelGroupEdit" weight="1" />
+              <button label="" action="dialog" arg-id="{item.id}" arg-name="{item.name}" target="panelGroupDelete" icon="trash" description="Удалить группу" />
+            </row>
+            <text text="Конфигов: {item.member_count}" size="12" color="subtle" />
+          </card>
+        </repeat>
+        <text text="Конфиги" size="20" bold="true" paddingY="8" />
+        <text text="Конфигов пока нет" when="!panel.clients" size="14" color="subtle" />
+        <repeat items="panel.clients">
+          <card padding="12" gap="2" radius="14">
+            <row gap="4" width="fill">
+              <button label="{item.name}" action="dialog" arg-id="{item.id}" arg-name="{item.name}" arg-workers="{item.workers}" arg-groupId="{item.groupId}" target="panelClientEdit" weight="1" />
+              <button label="" action="dialog" arg-id="{item.id}" arg-name="{item.name}" arg-active="{item.active}" target="panelClientMenu" icon="more" description="Действия с конфигом" arg-hasLink="{item.hasLink}" />
+            </row>
+            <text text="Активен" when="item.active" size="12" color="subtle" />
+            <text text="Отключён" when="!item.active" size="12" color="subtle" />
+          </card>
+        </repeat>
+      </column>
+    </scroll>
+  </screen>
+  <screen id="settings" title="Настройки" paddingX="16" paddingY="0">
+    <scroll gap="8" maxWidth="480" paddingY="0" paddingX="0">
+      <card height="124" radius="16" padding="18" gap="10">
+        <row align="center">
+          <column weight="1" gap="8">
+            <text text="CSQTTR" size="20" textWeight="800" />
+            <button icon="github" label="GitHub" action="repository" src="assets/icons/github.png" bg="field" border="outline" radius="24" inset="14" height="34" iconSize="16" size="12" textWeight="800" />
+          </column>
+          <box width="88" height="88" align="center">
+            <image src="assets/icons/badge.png" width="88" height="88" tint="glassBadge" />
+            <text text="V {version}" font="heading" size="13" textWeight="800" tracking="0.5" color="background" />
+          </box>
+        </row>
+      </card>
+      <text text="Подключение" size="12" color="subtle" paddingX="4" paddingY="4" textWeight="800" tracking="1" />
+      <row gap="8">
+        <button weight="1" label="Владелец" action="setting" arg-key="owner" arg-value="true" height="44" radius="16" bg="glass" selected="owner" selectedBg="selection" selectedColor="background" border="outline" bold="true" />
+        <button weight="1" label="Участник" action="setting" arg-key="owner" arg-value="false" height="44" radius="16" bg="glass" selected="participantMode" selectedBg="selection" selectedColor="background" border="outline" bold="true" />
+      </row>
+      <card height="64" radius="16" paddingX="16" paddingY="5" when="!owner">
+        <switch key="showLogs" action="setting" label="Логи участника" />
+      </card>
+      <card height="64" radius="16" paddingX="16" paddingY="5" when="!auth=auto_js">
+        <switch key="extraWorkers" action="setting" label="Экстра потоки" tooltip="Дополнительные потоки для текущего профиля." />
+      </card>
+      <card height="64" radius="16" paddingX="16" paddingY="5" action="dialog" target="vkAccounts" when="vkAuthorized&amp;!auth=workspace">
+        <row height="fill" width="fill" gap="8">
+          <text weight="1" text="VK авторизация · Аккаунты" size="15" bold="true" />
+          <icon icon="chevron_right" size="18" color="subtle" src="assets/icons/chevron_right.png" />
+        </row>
+      </card>
+      <button when="auth=auto_js&amp;!vkAuthorized" label="VK авторизация · Настроить" action="dialog" disabledWhen="busy" target="vkAccounts" />
+      <card height="64" radius="16" paddingX="16" paddingY="0">
+        <row height="fill" width="fill" gap="8">
+          <text weight="1" text="Режим работы" size="15" />
+          <button width="32" height="34" icon="help" src="assets/icons/help.png" iconSize="14" description="Режим работы — справка" color="subtle" action="dialog" target="authHelp" />
+          <button label="{authLabel}" size="14" height="34" inset="14" radius="14" bg="field" border="outline" action="dialog" target="auth" disabledWhen="busy">
+            <icon icon="chevron_down" src="assets/icons/chevron_down.png" size="14" />
+          </button>
+        </row>
+      </card>
+      <card height="64" radius="16" paddingX="16" paddingY="0">
+        <row height="fill" width="fill" gap="8">
+          <text weight="1" text="Маскировка" size="15" />
+          <button label="{srtpLabel}" size="14" height="34" inset="14" radius="14" bg="field" border="outline" action="dialog" target="srtp" disabledWhen="busy">
+            <icon icon="chevron_down" src="assets/icons/chevron_down.png" size="14" />
+          </button>
+        </row>
+      </card>
+      <card height="64" radius="16" paddingX="16" paddingY="0">
+        <row height="fill" width="fill" gap="8">
+          <text weight="1" text="Транспорт" size="15" />
+          <button width="32" height="34" icon="help" src="assets/icons/help.png" iconSize="14" description="Транспорт — справка" color="subtle" action="dialog" target="transportHelp" />
+          <button label="{transportLabel}" size="14" height="34" inset="14" radius="14" bg="field" border="outline" action="dialog" target="transport" disabledWhen="busy">
+            <icon icon="chevron_down" src="assets/icons/chevron_down.png" size="14" />
+          </button>
+        </row>
+      </card>
+      <card height="64" radius="16" paddingX="16" paddingY="0">
+        <row height="fill" width="fill" gap="8">
+          <text weight="1" text="DNS для VPN" size="15" />
+          <button width="32" height="34" icon="help" src="assets/icons/help.png" iconSize="14" description="DNS для VPN — справка" color="subtle" action="dialog" target="vpnDnsHelp" />
+          <button label="{vpnDnsLabel}" size="14" height="34" inset="14" radius="14" bg="field" border="outline" action="dialog" target="vpnDns" disabledWhen="busy">
+            <icon icon="chevron_down" src="assets/icons/chevron_down.png" size="14" />
+          </button>
+        </row>
+      </card>
+      <card height="64" radius="16" paddingX="16" paddingY="5" when="transport=tcp_tls">
+        <switch key="gooby" action="setting" label="Gooby" />
+      </card>
+      <card height="64" radius="16" paddingX="16" paddingY="0" when="gooby">
+        <row height="fill" width="fill" gap="8">
+          <text weight="1" text="Стратегия Gooby" size="15" />
+          <button label="{strategyLabel}" size="14" height="34" inset="14" radius="14" bg="field" border="outline" action="dialog" target="goobyStrategy" disabledWhen="busy">
+            <icon icon="chevron_down" src="assets/icons/chevron_down.png" size="14" />
+          </button>
+        </row>
+      </card>
+      <card height="64" radius="16" paddingX="16" paddingY="5" action="dialog" target="dion" when="auth=dion">
+        <row height="fill" width="fill" gap="8">
+          <text weight="1" text="Аккаунт Диона" size="15" bold="true" />
+          <icon icon="chevron_right" size="18" color="subtle" src="assets/icons/chevron_right.png" />
+        </row>
+      </card>
+      <card height="64" radius="16" paddingX="16" paddingY="5" action="dialog" target="maxBinding" when="auth=max">
+        <row height="fill" width="fill" gap="8">
+          <text weight="1" text="Привязка MAX" size="15" bold="true" />
+          <text text="Настроить" size="12" color="subtle" />
+          <icon icon="chevron_right" size="18" color="subtle" src="assets/icons/chevron_right.png" />
+        </row>
+      </card>
+      <card height="64" radius="16" paddingX="16" paddingY="5" action="dialog" target="turn" when="!participant">
+        <row height="fill" width="fill" gap="8">
+          <text weight="1" text="TURN подсети" size="15" bold="true" />
+          <text text="Настроить" size="12" color="subtle" />
+          <icon icon="chevron_right" size="18" color="subtle" src="assets/icons/chevron_right.png" />
+        </row>
+      </card>
+      <card height="64" radius="16" paddingX="16" paddingY="0">
+        <row height="fill" width="fill" gap="8">
+          <text weight="1" text="Отпечаток" size="15" />
+          <button label="{fingerprintLabel}" size="14" height="34" inset="14" radius="14" bg="field" border="outline" action="dialog" target="fingerprint" disabledWhen="busy">
+            <icon icon="chevron_down" src="assets/icons/chevron_down.png" size="14" />
+          </button>
+        </row>
+      </card>
+      <card height="64" radius="16" paddingX="16" paddingY="5">
+        <switch key="pauseWifi" action="setting" label="Автопауза при Wi-Fi" tooltip="При подключении к выбранной сети туннель приостанавливается." />
+      </card>
+      <text text="Приложение" size="13" color="subtle" padding="8" />
+      <card height="64" radius="16" paddingX="16" paddingY="5">
+        <switch label="Логи" key="logging" action="setting" />
+      </card>
+      <card height="64" radius="16" paddingX="16" paddingY="0">
+        <row height="fill" width="fill" gap="8">
+          <text weight="1" text="Тема оформления" size="15" />
+          <button label="{themeLabel}" size="14" height="34" inset="14" radius="14" bg="field" border="outline" action="dialog" target="colorMode" disabledWhen="">
+            <icon icon="chevron_down" src="assets/icons/chevron_down.png" size="14" />
+          </button>
+        </row>
+      </card>
+      <card padding="12" radius="16" gap="8">
+        <text text="Темы" size="15" bold="true" />
+        <button label="Импортировать тему из ZIP" icon="import" action="theme.import" src="assets/icons/import.png" />
+        <repeat items="themes">
+          <card padding="12" radius="12" action="theme.select" arg-id="{item.id}" target="{item.id}">
+            <row gap="8">
+              <text weight="1" text="{item.name}" size="15" bold="true" />
+              <text when="item.selected" text="Выбрана" size="12" color="subtle" />
+            </row>
+            <text text="{item.author} · {item.version}" size="13" color="subtle" />
+          </card>
+        </repeat>
+      </card>
+      <card height="64" radius="16" paddingX="16" paddingY="5" action="dialog" target="configTransfer">
+        <row height="fill" width="fill" gap="8">
+          <text weight="1" text="Импорт и экспорт" size="15" bold="true" />
+          <text text="Открыть" size="12" color="subtle" />
+          <icon icon="chevron_right" size="18" color="subtle" src="assets/icons/chevron_right.png" />
+        </row>
+      </card>
+      <card height="64" radius="16" paddingX="16" paddingY="5" action="navigate" target="about">
+        <row height="fill" width="fill" gap="8">
+          <text weight="1" text="О проекте" size="15" bold="true" />
+          <icon icon="chevron_right" size="18" color="subtle" src="assets/icons/chevron_right.png" />
+        </row>
+      </card>
+      <card height="64" radius="16" paddingX="16" paddingY="5" action="dialog" target="links">
+        <row height="fill" width="fill" gap="8">
+          <text weight="1" text="Доп. ссылки" size="15" bold="true" />
+          <icon icon="chevron_right" size="18" color="subtle" src="assets/icons/chevron_right.png" />
+        </row>
+      </card>
+      <box width="fill" align="center" paddingY="22">
+        <text text="design by luminescq" size="11" color="subtle" />
+      </box>
+      <spacer height="20" />
+    </scroll>
+  </screen>
+  <dialog id="version" title="CSQTTR">
+    <text text="{version}" />
+    <button label="Закрыть" action="close" />
+  </dialog>
+  <screen id="about" title="О проекте" paddingX="16">
+    <scroll gap="8" width="fill">
+      <card height="124" radius="16" padding="18">
+        <row align="center" height="fill" width="fill">
+          <column weight="1" gap="8">
+            <text text="CSQTTR" size="20" textWeight="800" />
+            <button icon="github" label="GitHub" action="repository" src="assets/icons/github.png" bg="navSelected" radius="24" inset="14" height="34" iconSize="16" size="12" textWeight="800" />
+          </column>
+          <box width="88" height="88" align="center">
+            <text text="V {version}" font="heading" size="13" textWeight="800" />
+          </box>
+        </row>
+      </card>
+      <card radius="16" padding="16" gap="8">
+        <text text="Над проектом работали" size="15" bold="true" />
+        <row gap="12" paddingX="12" paddingY="16" width="fill" action="about.github" arg-user="amurcanov">
+          <image src="assets/team/amurcanov.png" width="42" height="42" />
+          <column weight="1">
+            <text text="amurcanov" size="15" bold="true" />
+            <text text="Один из разработчиков CSQTTR" size="13" color="subtle" />
+          </column>
+          <icon icon="github" src="assets/icons/github.png" width="32" size="20" />
+        </row>
+        <row gap="12" paddingX="12" paddingY="16" width="fill" action="about.github" arg-user="SanityProtocol">
+          <image src="assets/team/SanityProtocol.png" width="42" height="42" />
+          <column weight="1">
+            <text text="Sanity Protocol" size="15" bold="true" />
+            <text text="Разработчик серверной логики приложения &amp; один из главных разработчиков" size="13" color="subtle" />
+          </column>
+          <icon icon="github" src="assets/icons/github.png" width="32" size="20" />
+        </row>
+        <row gap="12" paddingX="12" paddingY="16" width="fill" action="about.github" arg-user="Fikisq">
+          <image src="assets/team/Fikisq.png" width="42" height="42" />
+          <column weight="1">
+            <text text="Fikisq" size="15" bold="true" />
+            <text text="Один из разработчиков CSQTTR" size="13" color="subtle" />
+          </column>
+          <icon icon="github" src="assets/icons/github.png" width="32" size="20" />
+        </row>
+        <row gap="12" paddingX="12" paddingY="16" width="fill" action="about.github" arg-user="luminescq">
+          <image src="assets/team/luminescq.png" width="42" height="42" />
+          <column weight="1">
+            <text text="luminescq" size="15" bold="true" />
+            <text text="Дизайнер CSQTTR &amp; один из главных разработчиков" size="13" color="subtle" />
+          </column>
+          <icon icon="github" src="assets/icons/github.png" width="32" size="20" />
+        </row>
+        <row gap="12" paddingX="12" paddingY="16" width="fill" action="about.github" arg-user="Endlad2">
+          <image src="assets/team/Endlad2.png" width="42" height="42" />
+          <column weight="1">
+            <text text="Endlad7373" size="15" bold="true" />
+            <text text="Разработчик логики приложения &amp; один из главных разработчиков" size="13" color="subtle" />
+          </column>
+          <icon icon="github" src="assets/icons/github.png" width="32" size="20" />
+        </row>
+        <row gap="12" paddingX="12" paddingY="16" width="fill" action="about.github" arg-user="w3struk">
+          <image src="assets/team/w3struk.png" width="42" height="42" />
+          <column weight="1">
+            <text text="w3struk" size="15" bold="true" />
+            <text text="Один из разработчиков CSQTTR" size="13" color="subtle" />
+          </column>
+          <icon icon="github" src="assets/icons/github.png" width="32" size="20" />
+        </row>
+        <row gap="12" paddingX="12" paddingY="16" width="fill" action="about.github" arg-user="Afteroid">
+          <image src="assets/team/Afteroid.png" width="42" height="42" />
+          <column weight="1">
+            <text text="Afteroid" size="15" bold="true" />
+            <text text="Один из разработчиков CSQTTR" size="13" color="subtle" />
+          </column>
+          <icon icon="github" src="assets/icons/github.png" width="32" size="20" />
+        </row>
+        <row gap="12" paddingX="12" paddingY="16" width="fill" action="about.github" arg-user="ttrroyy">
+          <image src="assets/team/ttrroyy.png" width="42" height="42" />
+          <column weight="1">
+            <text text="ttrroyy" size="15" bold="true" />
+            <text text="Один из разработчиков CSQTTR" size="13" color="subtle" />
+          </column>
+          <icon icon="github" src="assets/icons/github.png" width="32" size="20" />
+        </row>
+        <row gap="12" paddingX="12" paddingY="16" width="fill" action="about.github" arg-user="michaillepichow">
+          <image src="assets/team/michaillepichow.png" width="42" height="42" />
+          <column weight="1">
+            <text text="michaillepichow" size="15" bold="true" />
+            <text text="Разработчик маршрутизации и прочего &amp; один из главных разработчиков CSQTTR" size="13" color="subtle" />
+          </column>
+          <icon icon="github" src="assets/icons/github.png" width="32" size="20" />
+        </row>
+      </card>
+    </scroll>
+  </screen>
+  <dialog id="links" title="Доп. ссылки">
+    <button label="Бесплатные конфиги" icon="external" action="communityLink" arg-link="configs" />
+    <button label="WDTT &amp; CSQTT community" icon="external" action="communityLink" arg-link="community" />
+    <button label="Скачать темы" icon="external" action="links.themes" />
+    <button label="Закрыть" action="close" />
+  </dialog>
+  <dialog id="addProfile" presentation="popover" width="320" radius="20" gap="0" padding="4" offsetY="16" bg="glassMenu" border="outline" blur="18" opacity="0.57" shadow="14">
+    <row width="fill" height="62" paddingX="24" gap="23" action="profile.qr.camera" description="Сканировать QR" close="true">
+      <icon icon="scan" src="assets/icons/add-scan.png" width="19" height="20" size="19" />
+      <column weight="1" gap="0">
+        <text text="Сканировать QR" size="15" textWeight="800" tracking="0.3" />
+        <text text="Импорт ссылки через камеру" size="12" color="subtle" tracking="0.2" />
+      </column>
+    </row>
+    <row width="fill" height="62" paddingX="24" gap="23" action="dialog" description="Вручную" target="newProfile">
+      <icon icon="pencil" src="assets/icons/add-pencil.png" width="19" height="20" size="19" />
+      <column weight="1" gap="0">
+        <text text="Вручную" size="15" textWeight="800" tracking="0.3" />
+        <text text="Настроить параметры подключения" size="12" color="subtle" tracking="0.2" />
+      </column>
+    </row>
+    <row width="fill" height="62" paddingX="24" gap="23" action="profile.clipboard" description="Из буфера">
+      <icon icon="clipboard" src="assets/icons/add-clipboard.png" width="19" height="20" size="19" />
+      <column weight="1" gap="0">
+        <text text="Из буфера" size="15" textWeight="800" tracking="0.3" />
+        <text text="Импорт ссылки csqtt://" size="12" color="subtle" tracking="0.2" />
+      </column>
+    </row>
+    <row width="fill" height="62" paddingX="24" gap="23" action="dialog" description="По подписке" target="subscription">
+      <icon icon="subscription" src="assets/icons/add-subscription.png" width="19" height="20" size="19" />
+      <column weight="1" gap="0">
+        <text text="По подписке" size="15" textWeight="800" tracking="0.3" />
+        <text text="Загрузить список по ссылке" size="12" color="subtle" tracking="0.2" />
+      </column>
+    </row>
+  </dialog>
+  <dialog id="subscription" title="Импорт подписки" presentation="sheet">
+    <field key="url" label="Ссылка на подписку" type="uri" />
+    <button label="Загрузить" action="subscriptionPreview" arg-url="{field.url}" />
+    <text text="{subscriptionPreview.title}" size="15" when="subscriptionPreview.title" />
+    <scroll maxHeight="180" gap="5" when="subscriptionPreview.nodes">
+      <repeat items="subscriptionPreview.nodes">
+        <text text="{item}" size="14" />
+      </repeat>
+    </scroll>
+    <button label="Импортировать" action="subscriptionImport" arg-url="{field.url}" close="true" when="subscriptionPreview.nodes" />
+  </dialog>
+  <dialog id="resources" title="Замер ресурсов" load="resource" presentation="sheet" pollMs="1000">
+    <text text="Замер текущего использования памяти и процессора." />
+    <card padding="16" gap="8">
+      <text text="Замер идёт · {resource.elapsed} с" size="13" when="resource.active" bold="true" />
+      <text text="Текущая нагрузка" size="13" when="!resource.active" bold="true" />
+      <text text="CPU {resource.cpu}% · Память {resource.ram} МБ" size="13" />
+      <text text="↓ {resource.rx} КБ/с   ↑ {resource.tx} КБ/с" size="13" />
+      <text text="Активные потоки: {resource.workers}" size="13" />
+      <text text="Пик CPU {resource.peakCpu}% · Пик памяти {resource.peakRam} МБ" size="13" />
+      <text text="Передано: {resource.bytes} байт" size="13" when="resource.elapsed" />
+    </card>
+    <row gap="8" width="fill">
+      <button label="Начать замер" action="resourceControl" arg-mode="start" when="!resource.active" weight="1" height="48" radius="16" bg="accent" color="surface" />
+      <button label="Остановить" action="resourceControl" arg-mode="stop" when="resource.active" weight="1" height="48" radius="16" bg="accent" color="surface" />
+      <button label="Сбросить" action="resourceControl" arg-mode="reset" />
+    </row>
+    <button label="Обновить" action="load" target="resource" arg-name="resource" />
+  </dialog>
+  <dialog id="authHelp" title="Режим работы">
+    <text text="Выберите сервис, через который профиль получает данные подключения." />
+    <button label="Закрыть" action="close" />
+  </dialog>
+  <dialog id="auth" presentation="popover" align="end" width="184" radius="20" padding="0" offsetY="-2" bg="glassMenu" border="outline" blur="18" opacity="0.57" shadow="14">
+    <button width="fill" height="48" inset="16" size="15" justify="start" label="Авто" action="setting" arg-key="auth" arg-value="vkcalls" close="true" />
+    <button width="fill" height="48" inset="16" size="15" justify="start" label="Авто ВК" action="dialog" target="authConfirm" when="!linkHasHashes" />
+    <button width="fill" height="48" inset="16" size="15" justify="start" label="VK Workspace" action="setting" arg-key="auth" arg-value="workspace" close="true" />
+    <button width="fill" height="48" inset="16" size="15" justify="start" label="MAX" action="setting" arg-key="auth" arg-value="max" close="true" />
+    <button width="fill" height="48" inset="16" size="15" justify="start" label="Дион" action="setting" arg-key="auth" arg-value="dion" close="true" />
+  </dialog>
+  <dialog id="srtp" presentation="popover" align="end" width="164" radius="20" padding="0" offsetY="-2" bg="glassMenu" border="outline" blur="18" opacity="0.57" shadow="14">
+    <button width="fill" height="48" inset="16" size="15" justify="start" label="WRAP-SRTP" action="setting" arg-key="srtp" arg-value="wrap-srtp" close="true" />
+    <button width="fill" height="48" inset="16" size="15" justify="start" label="DTLS-SRTP" action="setting" arg-key="srtp" arg-value="dtls-srtp" close="true" />
+    <button width="fill" height="48" inset="16" size="15" justify="start" label="Авто" action="setting" arg-key="srtp" arg-value="auto" close="true" />
+  </dialog>
+  <dialog id="transportHelp" title="Транспорт">
+    <text text="Транспорт для подключения к TURN. Gooby доступен в режиме TCP." />
+    <button label="Закрыть" action="close" />
+  </dialog>
+  <dialog id="transport" presentation="popover" align="end" width="130" radius="20" padding="0" offsetY="-2" bg="glassMenu" border="outline" blur="18" opacity="0.57" shadow="14">
+    <button width="fill" height="48" inset="16" size="15" justify="start" label="UDP" action="setting" arg-key="transport" arg-value="udp" close="true" />
+    <button width="fill" height="48" inset="16" size="15" justify="start" label="TCP" action="dialog" target="transportConfirm" />
+  </dialog>
+  <dialog id="vpnDnsHelp" title="DNS для VPN">
+    <text text="Настройка действует для текущего профиля. DNS-запросы остаются внутри VPN." />
+    <button label="Закрыть" action="close" />
+  </dialog>
+  <dialog id="vpnDns" presentation="popover" align="end" width="174" radius="20" padding="0" offsetY="-2" bg="glassMenu" border="outline" blur="18" opacity="0.57" shadow="14">
+    <button width="fill" height="48" inset="16" size="15" justify="start" label="Как на сервере" action="setting" arg-key="vpnDns" arg-value="server" close="true" />
+    <button width="fill" height="48" inset="16" size="15" justify="start" label="Cloudflare" action="setting" arg-key="vpnDns" arg-value="cloudflare" close="true" />
+  </dialog>
+  <dialog id="goobyStrategy" presentation="popover" align="end" width="172" radius="20" padding="0" offsetY="-2" bg="glassMenu" border="outline" blur="18" opacity="0.57" shadow="14">
+    <button width="fill" height="48" inset="16" size="15" justify="start" label="Текущая" action="setting" arg-key="strategy" arg-value="current" close="true" />
+    <button width="fill" height="48" inset="16" size="15" justify="start" label="Мягкая" action="setting" arg-key="strategy" arg-value="gentle" close="true" />
+    <button width="fill" height="48" inset="16" size="15" justify="start" label="Расширенная" action="setting" arg-key="strategy" arg-value="extended" close="true" />
+  </dialog>
+  <dialog id="fingerprint" presentation="popover" align="end" width="145" radius="20" padding="0" offsetY="-2" bg="glassMenu" border="outline" blur="18" opacity="0.57" shadow="14">
+    <button width="fill" height="48" inset="16" size="15" justify="start" label="Chrome" action="setting" arg-key="fingerprint" arg-value="chrome" close="true" />
+    <button width="fill" height="48" inset="16" size="15" justify="start" label="Safari" action="setting" arg-key="fingerprint" arg-value="safari" close="true" />
+    <button width="fill" height="48" inset="16" size="15" justify="start" label="Firefox" action="setting" arg-key="fingerprint" arg-value="firefox" close="true" />
+    <button width="fill" height="48" inset="16" size="15" justify="start" label="Edge" action="setting" arg-key="fingerprint" arg-value="edge" close="true" />
+    <button width="fill" height="48" inset="16" size="15" justify="start" label="Opera" action="setting" arg-key="fingerprint" arg-value="opera" close="true" />
+  </dialog>
+  <dialog id="colorMode" presentation="popover" align="end" width="144" radius="20" padding="0" offsetY="-2" bg="glassMenu" border="outline" blur="18" opacity="0.57" shadow="14">
+    <button width="fill" height="48" inset="16" size="15" justify="start" label="Системная" action="setting" arg-key="theme" arg-value="system" close="true" />
+    <button width="fill" height="48" inset="16" size="15" justify="start" label="Тёмная" action="setting" arg-key="theme" arg-value="dark" close="true" />
+    <button width="fill" height="48" inset="16" size="15" justify="start" label="Светлая" action="setting" arg-key="theme" arg-value="light" close="true" />
+  </dialog>
+  <dialog id="newProfile" title="Новый профиль" presentation="sheet">
+    <field key="name" label="Имя профиля" value="" />
+    <row gap="8">
+      <field key="host" label="IP или домен" value="" weight="1" />
+      <field key="port" label="Порт" value="46000" width="86" type="number" />
+    </row>
+    <field key="password" label="Пароль подключения" secret="true" />
+    <field key="workers" label="Потоки" value="10" min="10" max="100" step="10" type="number" />
+    <row gap="8">
+      <button label="Отмена" action="close" weight="1" />
+      <button label="Сохранить" action="saveProfile" arg-add="true" arg-name="{field.name}" arg-host="{field.host}" arg-port="{field.port}" arg-password="{field.password}" arg-workers="{field.workers}" close="true" weight="1" />
+    </row>
+  </dialog>
+  <dialog id="editProfile" title="Редактирование профиля" load="profile" presentation="sheet">
+    <field key="name" label="Имя профиля" value="{profile.name}" />
+    <text text="Адрес и пароль заданы импортированной ссылкой. Здесь можно изменить имя и число потоков." size="12" color="subtle" when="profile.linkMode" />
+    <row gap="8" when="!profile.linkMode">
+      <field key="host" label="IP или домен" value="{profile.host}" weight="1" />
+      <field key="port" label="Порт" value="{profile.port}" width="86" type="number" />
+    </row>
+    <field key="password" label="Новый пароль (пусто — оставить)" secret="true" when="!profile.linkMode" />
+    <field key="workers" label="Потоки" value="{profile.workers}" min="10" max="{profile.workersMax}" step="10" type="number" />
+    <row gap="8">
+      <button label="Отмена" action="close" weight="1" />
+      <button label="Сохранить" action="saveProfile" arg-add="false" arg-name="{field.name}" arg-host="{field.host}" arg-port="{field.port}" arg-password="{field.password}" arg-workers="{field.workers}" close="true" weight="1" arg-slot="{field.slot}" />
+    </row>
+  </dialog>
+  <dialog id="routeApp" title="Приложения" load="routing" presentation="sheet">
+    <row width="fill" gap="8">
+      <button label="Чёрный список" action="setLocal" value="false" height="40" radius="16" bg="navSelected" border="outline" textWeight="800" weight="1" key="white" when="!field.white" />
+      <button label="Чёрный список" action="setLocal" value="false" height="40" radius="16" bg="glass" border="outline" textWeight="800" weight="1" key="white" when="field.white" />
+      <button label="Белый список" action="setLocal" value="true" selected="field.white" height="40" radius="16" bg="glass" border="outline" textWeight="800" weight="1" key="white" disabledWhen="routing.server" />
+    </row>
+    <text text="Список приложений можно выбрать ниже. Системные приложения видны только при поиске." size="12" color="subtle" />
+    <field key="blackList" label="Чёрный список" value="{routing.appBlackList}" lines="5" when="!field.white" multiline="true" />
+    <field key="whiteList" label="Белый список" value="{routing.appWhiteList}" lines="5" when="field.white" multiline="true" />
+    <button label="Выбрать приложения" action="routing.apps" result="installedApps" icon="apps" />
+    <column when="installedApps" gap="6">
+      <field key="appSearch" label="Найти приложение" />
+      <scroll maxHeight="240" gap="4">
+        <repeat items="installedApps" search="{field.appSearch}" searchKeys="label,package" filter="!item.system|field.appSearch|field.whiteList~item.package|field.blackList~item.package">
+          <card when="!field.white" padding="8" radius="12" action="listToggle" key="blackList" value="{item.package}" description="{item.label}">
+            <row gap="9" width="fill">
+              <column weight="1" gap="2">
+                <text text="{item.label}" size="15" bold="true" />
+                <text text="{item.package}" size="11" color="subtle" />
+              </column>
+              <icon icon="check" when="field.blackList~item.package" size="21" />
+              <text text="○" when="!field.blackList~item.package" size="20" color="subtle" />
+            </row>
+          </card>
+          <card when="field.white" padding="8" radius="12" action="listToggle" key="whiteList" value="{item.package}" description="{item.label}">
+            <row gap="9" width="fill">
+              <column weight="1" gap="2">
+                <text text="{item.label}" size="15" bold="true" />
+                <text text="{item.package}" size="11" color="subtle" />
+              </column>
+              <icon icon="check" when="field.whiteList~item.package" size="21" />
+              <text text="○" when="!field.whiteList~item.package" size="20" color="subtle" />
+            </row>
+          </card>
+        </repeat>
+      </scroll>
+    </column>
+    <button label="Готово" action="saveRouting" arg-kind="app" arg-white="{field.white}" arg-templates="{field.templates}" arg-blackList="{field.blackList}" arg-whiteList="{field.whiteList}" close="true" />
+    <button label="Закрыть" action="close" />
+  </dialog>
+  <dialog id="routeIp" title="IP-адреса" load="routing" presentation="sheet">
+    <row width="fill" gap="8">
+      <button label="Чёрный список" action="setLocal" value="false" height="40" radius="16" bg="navSelected" border="outline" textWeight="800" weight="1" key="white" when="!field.white" />
+      <button label="Чёрный список" action="setLocal" value="false" height="40" radius="16" bg="glass" border="outline" textWeight="800" weight="1" key="white" when="field.white" />
+      <button label="Белый список" action="setLocal" value="true" selected="field.white" height="40" radius="16" bg="glass" border="outline" textWeight="800" weight="1" key="white" />
+    </row>
+    <field key="blackList" label="Чёрный список" value="{routing.ipBlackList}" lines="5" when="!field.white" multiline="true" />
+    <field key="whiteList" label="Белый список" value="{routing.ipWhiteList}" lines="5" when="field.white" multiline="true" />
+    <text text="IPv4-адрес, CIDR или диапазон: 1.2.3.4/32" size="11" color="subtle" />
+    <button label="Проверить правила" action="ruleCount" when="!field.white" arg-text="{field.blackList}" arg-kind="ip" result="ruleCount" />
+    <button label="Проверить правила" action="ruleCount" when="field.white" arg-text="{field.whiteList}" arg-kind="ip" result="ruleCount" />
+    <text text="Распознано: {ruleCount}" size="13" color="subtle" />
+    <button label="Готово" action="saveRouting" arg-kind="ip" arg-white="{field.white}" arg-templates="{field.templates}" arg-blackList="{field.blackList}" arg-whiteList="{field.whiteList}" close="true" />
+    <button label="Закрыть" action="close" />
+  </dialog>
+  <dialog id="routeDomain" title="Домены" load="routing" presentation="sheet">
+    <row width="fill" gap="8">
+      <button label="Чёрный список" action="setLocal" value="false" height="40" radius="16" bg="navSelected" border="outline" textWeight="800" weight="1" key="white" when="!field.white" />
+      <button label="Чёрный список" action="setLocal" value="false" height="40" radius="16" bg="glass" border="outline" textWeight="800" weight="1" key="white" when="field.white" />
+      <button label="Белый список" action="setLocal" value="true" selected="field.white" height="40" radius="16" bg="glass" border="outline" textWeight="800" weight="1" key="white" />
+    </row>
+    <switch key="templates" label="Шаблон доменов" value="{routing.templates}" />
+    <field key="blackList" label="Чёрный список" value="{routing.domainBlackList}" lines="5" when="!field.white" multiline="true" />
+    <field key="whiteList" label="Белый список" value="{routing.domainWhiteList}" lines="5" when="field.white" multiline="true" />
+    <text text="Например: example.com" size="11" color="subtle" />
+    <button label="Проверить правила" action="ruleCount" when="!field.white" arg-text="{field.blackList}" arg-kind="domain" result="ruleCount" />
+    <button label="Проверить правила" action="ruleCount" when="field.white" arg-text="{field.whiteList}" arg-kind="domain" result="ruleCount" />
+    <text text="Распознано: {ruleCount}" size="13" color="subtle" />
+    <button label="Готово" action="saveRouting" arg-kind="domain" arg-white="{field.white}" arg-templates="{field.templates}" arg-blackList="{field.blackList}" arg-whiteList="{field.whiteList}" close="true" />
+    <button label="Закрыть" action="close" />
+  </dialog>
+  <dialog id="configTransfer" title="Импорт и экспорт" presentation="sheet">
+    <button label="Импортировать файл" action="config.import" arg-routingOnly="false" />
+    <button label="Экспортировать файл" action="config.export" arg-routingOnly="false" />
+    <button label="Закрыть" action="close" />
+  </dialog>
+  <dialog id="routingTransfer" title="Импорт и экспорт правил" presentation="sheet">
+    <button label="Импортировать файл" action="config.import" arg-routingOnly="true" />
+    <button label="Экспортировать файл" action="config.export" arg-routingOnly="true" />
+    <button label="Закрыть" action="close" />
+  </dialog>
+  <dialog id="maxBinding" title="Привязка MAX" load="maxBinding" presentation="sheet">
+    <text text="{maxBinding.groupUrl}" when="maxBinding.groupUrl" />
+    <text text="Группа не выбрана" when="!maxBinding.groupUrl" />
+    <button label="Открыть MAX" action="maxBind" result="maxBinding" disabledWhen="busy" />
+    <button label="Отвязать" action="maxUnbind" result="maxBinding" when="maxBinding.groupUrl" disabledWhen="busy" />
+    <button label="Закрыть" action="close" />
+  </dialog>
+  <dialog id="dion" title="Аккаунт Диона">
+    <button label="Войти через Дион" action="dionLogin" when="!dionAuthorized" disabledWhen="busy" />
+    <button label="Выйти" action="dionLogout" when="dionAuthorized" disabledWhen="busy" />
+    <button label="Закрыть" action="close" />
+  </dialog>
+  <dialog id="vkAccounts" title="Аккаунты VK" load="vkAccounts" presentation="sheet">
+    <repeat items="vkAccounts.ids">
+      <row gap="6">
+        <button weight="1" label="{item}" action="vkSelectAccount" arg-id="{item}" result="vkAccounts" />
+        <button icon="trash" src="assets/icons/trash.png" description="Удалить" action="vkRemoveAccount" arg-id="{item}" result="vkAccounts" />
+      </row>
+    </repeat>
+    <button label="Добавить аккаунт VK" action="vkLogin" arg-choose="true" result="vkAccounts" disabledWhen="busy" />
+    <button label="Закрыть" action="close" />
+  </dialog>
+  <dialog id="turn" title="TURN подсети" load="turn" presentation="sheet">
+    <text text="Выбранная подсеть: {turn.selected}" size="14" />
+    <button label="Автоматически" action="setLocal" key="selected" value="" />
+    <repeat items="turn.subnets">
+      <row gap="6">
+        <button weight="1" label="{item.title} · {item.count}" action="setLocal" key="selected" value="{item.id}" />
+        <button icon="speed" description="Замер задержки" action="turnPing" arg-id="{item.id}" src="assets/icons/speed.png" />
+      </row>
+    </repeat>
+    <text text="{turnPing}" size="13" />
+    <field key="limit" label="Количество используемых IP (ALL, 1, 2, 4, 9)" value="{turn.limit}" />
+    <button label="Сохранить" action="saveTurn" arg-selected="{field.selected}" arg-limit="{field.limit}" close="true" />
+    <button label="Свои TURN IP" action="dialog" target="customTurn" />
+    <button label="Закрыть" action="close" />
+  </dialog>
+  <dialog id="customTurn" title="Свои TURN IP" presentation="sheet">
+    <field key="ips" label="IPv4-адреса" value="{customTurnIps}" lines="6" multiline="true" />
+    <button label="Сохранить" action="saveCustomTurnIps" arg-ips="{field.ips}" close="true" />
+    <button label="Закрыть" action="close" />
+  </dialog>
+  <dialog id="addServer" title="Добавить сервер" presentation="sheet" chrome="sheet" bg="glass" border="outline" padding="20" paddingTop="9" paddingBottom="24" gap="10">
+    <field key="name" appearance="filled" radius="18" label="Название сервера" />
+    <row gap="8" width="fill">
+      <field key="host" appearance="filled" radius="18" label="IP-адрес или домен" weight="1" />
+      <field key="login" appearance="filled" radius="18" label="Логин (root)" weight="1" />
+    </row>
+    <field key="password" appearance="filled" radius="18" label="Пароль SSH" when="!field.keys" secret="true" />
+    <field key="privateKey" appearance="filled" radius="18" label="Приватный ключ SSH" when="field.keys" secret="true" multiline="true" lines="3" />
+    <field key="passphrase" appearance="filled" radius="18" label="Пароль ключа SSH" when="field.keys" secret="true" />
+    <card height="60" radius="18" paddingX="14" paddingY="4">
+      <switch label="SSH ключи вместо пароля" key="keys" />
+    </card>
+    <field key="port" appearance="filled" radius="18" label="SSH порт 22" type="number" />
+    <button label="Сохранить" width="fill" height="52" radius="16" bg="accent" selected="!field.host" selectedBg="selection" color="background" textWeight="800" disabledWhen="noServerHost" action="saveServer" arg-name="{field.name}" arg-host="{field.host}" arg-login="{field.login}" arg-port="{field.port}" arg-keys="{field.keys}" arg-privateKey="{field.privateKey}" arg-passphrase="{field.passphrase}" arg-password="{field.password}" close="true" reload="server,panelServers" />
+  </dialog>
+  <dialog id="openPanel" title="Открыть панель по адресу">
+    <field key="url" label="HTTPS-адрес панели" />
+    <button label="Открыть" action="panel.open" arg-url="{field.url}" result="panel" navigate="panel" close="true" />
+    <button label="Закрыть" action="close" />
+  </dialog>
+  <dialog id="deployActions" title="Управление сервером" load="server" presentation="sheet">
+    <button label="Проверить сервер" action="deployAction" arg-operation="check" arg-slot="{field.slot}" />
+    <button label="Установить или обновить" action="dialog" target="deployConfirm" arg-slot="{field.slot}" />
+    <text text="{deployAction}" />
+    <button label="Закрыть" action="close" />
+  </dialog>
+  <dialog id="deployConfirm" title="Установить или обновить CSQTTR?">
+    <text text="Приложение проверит текущую установку на выбранном сервере." />
+    <button label="Продолжить" action="deployAction" arg-operation="install" arg-slot="{field.slot}" reload="panelServers,server" />
+    <text text="{deployAction}" />
+    <button label="Закрыть" action="close" />
+  </dialog>
+  <dialog id="transportConfirm" title="Транспорт TCP">
+    <text text="TCP может работать медленнее UDP. Продолжить?" />
+    <row gap="8">
+      <button label="Отмена" action="close" weight="1" />
+      <button label="Продолжить" action="setting" arg-key="transport" arg-value="tcp_tls" close="true" weight="1" arg-ack="true" />
+    </row>
+  </dialog>
+  <dialog id="authConfirm" title="Авто ВК">
+    <text text="Режим использует подключённый аккаунт VK." />
+    <button when="!vkAuthorized" label="Войти в VK" action="vkLogin" arg-choose="true" />
+
+    <row gap="8">
+      <button label="Отмена" action="close" weight="1" />
+      <button label="Продолжить" action="setting" arg-key="auth" arg-value="auto_js" close="true" when="!linkHasHashes" weight="1" arg-ack="true" />
+    </row>
+  </dialog>
+  <dialog id="importProfile" title="Импорт профиля CSQTTR">
+    <text text="Добавить профиль из открытой ссылки?" />
+    <field key="link" label="Ссылка csqtt://" value="{incomingLink}" />
+    <row gap="8" justify="end">
+      <button label="Отмена" action="dismissImport" close="true" />
+      <button label="Импортировать" action="importProfile" arg-link="{field.link}" close="true" />
+    </row>
+  </dialog>
+  <dialog id="cascadeNew" title="Добавить SOCKS5">
+    <field key="name" label="Название" />
+    <field key="port" label="Локальный порт на VPS" type="number" value="1080" />
+    <field key="user" label="Логин SOCKS5" />
+    <field key="password" label="Пароль SOCKS5" secret="true" />
+    <button label="Сохранить" action="panel.cascade.create" arg-name="{field.name}" arg-port="{field.port}" arg-user="{field.user}" arg-password="{field.password}" result="panel" close="true" />
+    <button label="Отмена" action="close" />
+  </dialog>
+  <dialog id="cascadeRemove" title="Удалить профиль каскада?">
+    <button label="Удалить" action="panel.cascade.delete" arg-id="{field.id}" result="panel" close="true" />
+    <button label="Отмена" action="close" />
+  </dialog>
+  <dialog id="panelClientNew" title="Создать конфиг">
+    <field key="name" label="Имя" />
+    <field key="days" label="Срок (дни, 0 = бессрочно)" value="0" type="number" />
+    <field key="workers" label="Потоки (0 = по умолчанию)" value="0" type="number" />
+    <text text="Группа" size="14" bold="true" />
+    <button label="Без группы" action="setLocal" key="groupId" value="" />
+    <scroll maxHeight="150" gap="4">
+      <repeat items="panel.groups">
+        <button label="{item.name}" action="setLocal" key="groupId" value="{item.id}" />
+      </repeat>
+    </scroll>
+    <text text="Выбрана группа" when="field.groupId" size="12" color="subtle" />
+    <row gap="8" justify="end" width="fill">
+      <button label="Отмена" action="close" />
+      <button label="Сохранить" action="panel.client.save" arg-id="{field.id}" arg-name="{field.name}" arg-days="{field.days}" arg-workers="{field.workers}" arg-groupId="{field.groupId}" result="panel" close="true" />
+    </row>
+  </dialog>
+  <dialog id="panelGroupNew" title="Новая группа">
+    <field key="name" label="Название" />
+    <row gap="8" justify="end" width="fill">
+      <button label="Отмена" action="close" />
+      <button label="Сохранить" action="panel.group.save" arg-id="{field.id}" arg-name="{field.name}" result="panel" close="true" />
+    </row>
+  </dialog>
+  <dialog id="panelClientEdit" title="Редактировать конфиг">
+    <field key="name" label="Имя" />
+    <field key="days" label="Новый срок (пусто = оставить)" value="" type="number" />
+    <field key="workers" label="Потоки (0 = по умолчанию)" value="0" type="number" />
+    <text text="Группа" size="14" bold="true" />
+    <button label="Без группы" action="setLocal" key="groupId" value="" />
+    <scroll maxHeight="150" gap="4">
+      <repeat items="panel.groups">
+        <button label="{item.name}" action="setLocal" key="groupId" value="{item.id}" />
+      </repeat>
+    </scroll>
+    <text text="Выбрана группа" when="field.groupId" size="12" color="subtle" />
+    <row gap="8" justify="end" width="fill">
+      <button label="Отмена" action="close" />
+      <button label="Сохранить" action="panel.client.save" arg-id="{field.id}" arg-name="{field.name}" arg-days="{field.days}" arg-workers="{field.workers}" arg-groupId="{field.groupId}" result="panel" close="true" />
+    </row>
+  </dialog>
+  <dialog id="panelGroupEdit" title="Переименовать группу">
+    <field key="name" label="Название" />
+    <row gap="8" justify="end" width="fill">
+      <button label="Отмена" action="close" />
+      <button label="Сохранить" action="panel.group.save" arg-id="{field.id}" arg-name="{field.name}" result="panel" close="true" />
+    </row>
+  </dialog>
+  <dialog id="panelClientMenu" title="{field.name}">
+    <button label="Скопировать ссылку" action="panel.client.copy" arg-id="{field.id}" close="true" when="field.hasLink" />
+    <button label="Отключить" action="panel.client.toggle" arg-id="{field.id}" when="field.active" result="panel" close="true" />
+    <button label="Включить" action="panel.client.toggle" arg-id="{field.id}" when="!field.active" result="panel" close="true" />
+    <button label="Удалить" action="dialog" arg-id="{field.id}" arg-name="{field.name}" target="panelClientDelete" color="error" />
+    <button label="Закрыть" action="close" />
+  </dialog>
+  <dialog id="panelClientDelete" title="Удалить конфиг?">
+    <text text="Эта ссылка перестанет работать." />
+    <row gap="8" justify="end" width="fill">
+      <button label="Отмена" action="close" />
+      <button label="Удалить" action="panel.client.delete" arg-id="{field.id}" result="panel" close="true" color="error" />
+    </row>
+  </dialog>
+  <dialog id="panelGroupDelete" title="Удалить группу?">
+    <text text="Панель удалит и все конфиги в этой группе." />
+    <row gap="8" justify="end" width="fill">
+      <button label="Отмена" action="close" />
+      <button label="Удалить" action="panel.group.delete" arg-id="{field.id}" result="panel" close="true" color="error" />
+    </row>
+  </dialog>
+  <dialog id="removeProfile" title="Удалить профиль?">
+    <text text="«{field.name}» будет удалён с этого устройства." />
+    <row width="fill" gap="8" justify="end">
+      <button label="Отмена" action="close" />
+      <button label="Удалить" action="removeProfile" color="error" disabledWhen="busy" close="true" arg-slot="{field.slot}" />
+    </row>
+  </dialog>
+</theme>

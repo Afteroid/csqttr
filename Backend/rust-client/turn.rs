@@ -153,6 +153,7 @@ struct DriverShared {
     terminal_present: AtomicBool,
     control_sent: AtomicBool,
     channel: AtomicU16,
+    ice_opening: AtomicBool,
     queue_full_drops: AtomicU64,
     outbound_queue_full_drops: AtomicU64,
     pool_deficit_drops: AtomicU64,
@@ -398,6 +399,7 @@ impl TurnAllocation {
             terminal_present: AtomicBool::new(false),
             control_sent: AtomicBool::new(false),
             channel: AtomicU16::new(0),
+            ice_opening: AtomicBool::new(false),
             queue_full_drops: AtomicU64::new(0),
             outbound_queue_full_drops: AtomicU64::new(0),
             pool_deficit_drops: AtomicU64::new(0),
@@ -489,6 +491,56 @@ impl TurnAllocation {
             state: self.shared.snapshot.subscribe(),
             shared: self.shared.clone(),
         })
+    }
+
+    pub(crate) async fn check_dion_ice(
+        &self,
+        receiver: &mut TurnReceiver,
+        wrap_key: &[u8; 32],
+    ) -> Result<bool> {
+        use crate::ice::{self, Look, Message};
+        let baseline = self.completion_sequence(METHOD_CREATE_PERMISSION);
+        self.core.start_permission()?;
+        self.shared.wake.notify_one();
+        self.wait_for_completion(METHOD_CREATE_PERMISSION, baseline, CONTROL_TIMEOUT).await?;
+
+        let key = ice::IceKey::of(wrap_key);
+        let mut ufrag = [0; ice::UFRAG_LEN];
+        ice::draw(&rand::random::<[u8; ice::UFRAG_LEN]>(), &mut ufrag);
+        let pair = key.pair(ufrag, Look::Dion);
+        let tie_breaker = rand::random::<[u8; 8]>();
+        let slot = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?
+            .as_secs() / 60;
+        let slot = u32::try_from(slot).unwrap_or(u32::MAX);
+        self.shared.ice_opening.store(true, Ordering::Release);
+        let result = async {
+            for _ in 0..2 {
+                let transaction = ice::client_transaction(&key, &rand::random::<[u8; 8]>(), slot);
+                self.core.send_ice_check(&ice::client_check(
+                    &pair, &transaction, &tie_breaker, 1, false, Look::Dion,
+                ))?;
+                self.shared.wake.notify_one();
+                let answer = tokio::time::timeout(Duration::from_millis(500), async {
+                    loop {
+                        let packet = receiver.recv().await?;
+                        if let Some(message) = Message::parse(packet.as_slice())
+                            && message.kind == ice::BINDING_SUCCESS
+                            && message.transaction == transaction
+                            && message.verify(&pair.ps)
+                        {
+                            return Ok::<(), anyhow::Error>(());
+                        }
+                    }
+                }).await;
+                if let Ok(result) = answer {
+                    result?;
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }.await;
+        self.shared.ice_opening.store(false, Ordering::Release);
+        result
     }
 
     pub async fn prepare_channel(&self) -> Result<()> {
@@ -1549,6 +1601,20 @@ fn process_packet(
             }
         }
     } else {
+        if shared.ice_opening.load(Ordering::Acquire)
+            && let Some(message) = crate::ice::Message::parse(wire)
+            && message.kind == crate::ice::DATA_INDICATION
+            && message.xor_peer_address() == Some(core.peer())
+            && let Some(data) = message.data()
+            && data.len() <= crate::ice::MAX_LEN
+        {
+            let data = data.to_vec();
+            packet.as_mut_slice()[..data.len()].copy_from_slice(&data);
+            if packet.truncate(data.len()).is_ok() {
+                let _ = incoming.try_send(packet);
+            }
+            return PacketAction::Wait;
+        }
         if is_stun(wire) {
             let _ = core.input_stun(wire);
             return PacketAction::Pump;

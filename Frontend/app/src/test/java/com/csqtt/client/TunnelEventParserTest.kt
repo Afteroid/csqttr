@@ -7,6 +7,17 @@ import org.junit.Test
 
 class TunnelEventParserTest {
     @Test
+    fun parsesPlainServerNoticeAndRejectsOversizePayload() {
+        val text = "Плановые работы"
+        assertEquals(
+            TunnelEventParser.Event.ServerNotice(text),
+            TunnelEventParser.parse("__CSQTT_EVENT__|SERVER_NOTICE|{\"text\":\"$text\"}")
+        )
+        val oversized = "я".repeat(226)
+        assertNull(TunnelEventParser.parse("__CSQTT_EVENT__|SERVER_NOTICE|{\"text\":\"$oversized\"}"))
+    }
+
+    @Test
     fun parsesStats() {
         val event = TunnelEventParser.parse(
             "__CSQTT_EVENT__|STATS|{\"active\":3,\"bytes_up\":120,\"bytes_down\":450}"

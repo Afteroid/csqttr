@@ -42,6 +42,7 @@ object TunnelEventParser {
 
         data class Progress(val kind: String) : Event()
         data class Dtls(val worker: Int, val message: String = "") : Event()
+        data class ServerNotice(val text: String) : Event()
         data class Routing(val routing: String) : Event()
         data class Workers(val workers: Int) : Event()
         data object TunLost : Event()
@@ -89,6 +90,10 @@ object TunnelEventParser {
                 null
             }
             "CONFIG" -> Event.Config(payload.optString("config", ""))
+            "SERVER_NOTICE" -> payload.optString("text").takeIf {
+                it.isNotBlank() && it.toByteArray(Charsets.UTF_8).size <= 450 &&
+                    it.none { char -> char.isISOControl() && char != '\n' }
+            }?.let { Event.ServerNotice(it) }
             "ROUTING" -> Event.Routing(payload.optString("routing", ""))
             "TUN_LOST" -> Event.TunLost
             "WORKERS" -> payload.optInt("workers", -1)

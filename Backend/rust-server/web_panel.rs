@@ -4096,6 +4096,35 @@ struct RoutingRuleInfo {
     target_client_passwords: Vec<String>,
 }
 
+#[derive(serde::Deserialize)]
+struct BroadcastNoticeRequest {
+    text: String,
+}
+
+async fn broadcast_notice_get(State(state): State<WebState>) -> Response {
+    let db = state.app.db.read().await;
+    Json(serde_json::json!({ "text": db.broadcast_notice })).into_response()
+}
+
+async fn broadcast_notice_put(
+    State(state): State<WebState>,
+    Json(request): Json<BroadcastNoticeRequest>,
+) -> Response {
+    let text = request.text.trim();
+    if text.len() > 450 || text.chars().any(|c| c.is_control() && c != '\n') {
+        return (StatusCode::BAD_REQUEST, "Сообщение должно содержать до 450 байт без управляющих символов.").into_response();
+    }
+    let revision = {
+        let mut db = state.app.db.write().await;
+        db.broadcast_notice = text.to_owned();
+        state.app.db_persistence.submit(db.clone())
+    };
+    if let Err(response) = wait_for_persistence(&state, revision).await {
+        return response;
+    }
+    Json(serde_json::json!({ "text": text })).into_response()
+}
+
 async fn routing_rules_get(State(state): State<WebState>) -> Response {
     let db = state.app.db.read().await;
     let mut list = Vec::new();
@@ -5422,6 +5451,7 @@ pub async fn run(
             "/api/routing-rules/{id}",
             put(routing_rules_update).delete(routing_rules_delete),
         )
+        .route("/api/broadcast-notice", get(broadcast_notice_get).put(broadcast_notice_put))
         .route("/api/template-domains", get(template_domains_get))
         .route("/api/logs", get(logs_get))
         .route("/api/logs/toggle", post(logs_toggle))
@@ -9303,6 +9333,7 @@ const PANEL_HTML: &str = r##"
                         </button>
                     </div>
                     <div class="clients-tb-actions">
+                        <button class="btn btn-ghost" onclick="openBroadcastNotice()">Сообщение всем клиентам</button>
                         <button class="btn btn-ghost" style="color: var(--accent); border: 1px solid rgba(0, 119, 255, 0.4); white-space: nowrap;" onclick="openRoutingRulesDlg()">Управление маршрутизацией</button>
                         <button class="btn btn-primary" onclick="openNewGroupDlg()">Создать группу</button>
                         <button class="btn btn-primary" onclick="openNewClientDlg()">Создать доступ</button>
@@ -9646,6 +9677,15 @@ const PANEL_HTML: &str = r##"
         <div id="groupClientsCards" class="client-cards-grid" style="margin-top: 12px;"></div>
     </dialog>
 
+    <dialog id="broadcastNoticeDlg">
+        <h3>Сообщение всем клиентам</h3>
+        <p>Клиенты получат сообщение при следующем подключении. Чтобы снять его, сохраните пустое поле.</p>
+        <textarea id="broadcastNoticeText" aria-label="Сообщение всем клиентам" rows="4" maxlength="450"></textarea>
+        <div>
+            <button type="button" class="btn btn-primary" onclick="saveBroadcastNotice()">Сохранить</button>
+            <button type="button" class="btn btn-ghost" onclick="document.getElementById('broadcastNoticeDlg').close()">Закрыть</button>
+        </div>
+    </dialog>
     <dialog id="routingRulesDlg" style="max-width: 680px; width: min(680px, calc(100% - 24px)); max-height: 85vh; overflow-y: auto;">
         <div class="dlg-header" style="align-items: center; justify-content: space-between; gap: 10px;">
             <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
@@ -11715,6 +11755,27 @@ const PANEL_HTML: &str = r##"
             } else {
                 showToast(await r.text(), "error");
             }
+        }
+
+        async function openBroadcastNotice() {
+            const response = await api('/api/broadcast-notice');
+            if (!response.ok) return;
+            document.getElementById('broadcastNoticeText').value = (await response.json()).text;
+            document.getElementById('broadcastNoticeDlg').showModal();
+        }
+
+        async function saveBroadcastNotice() {
+            const text = document.getElementById('broadcastNoticeText').value;
+            const response = await api('/api/broadcast-notice', {
+                method: 'PUT',
+                body: JSON.stringify({ text })
+            });
+            if (!response.ok) {
+                showToast(await response.text(), 'error');
+                return;
+            }
+            document.getElementById('broadcastNoticeDlg').close();
+            showToast('Сообщение сохранено');
         }
 
         async function openRoutingRulesDlg() {

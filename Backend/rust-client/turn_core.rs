@@ -358,6 +358,19 @@ impl NativeCore {
         Ok(())
     }
 
+    pub(crate) fn send_ice_check(&self, data: &[u8]) -> Result<()> {
+        let mut inner = self.lock();
+        inner.require_ready("TURN Send indication")?;
+        let transaction = rand::random::<[u8; 12]>();
+        let packet = crate::ice::send_indication(&transaction, inner.peer, data);
+        inner.queue_packet(packet);
+        Ok(())
+    }
+
+    pub(crate) fn peer(&self) -> SocketAddr {
+        self.lock().peer
+    }
+
     pub(crate) fn input_stun(&self, packet: &[u8]) -> i32 {
         let message = match Message::decode(packet) {
             Ok(message) => message,

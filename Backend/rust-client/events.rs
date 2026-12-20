@@ -70,6 +70,10 @@ impl Events {
         self.emit("ROUTING", || serde_json::json!({"routing": routing_json}));
     }
 
+    pub fn notice(&self, text: &str) {
+        self.emit("SERVER_NOTICE", || serde_json::json!({ "text": text }));
+    }
+
     pub fn workers(&self, workers: u32) {
         self.emit("WORKERS", || serde_json::json!({"workers": workers}));
     }

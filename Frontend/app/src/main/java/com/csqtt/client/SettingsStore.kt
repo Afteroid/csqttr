@@ -582,6 +582,23 @@ private val DEPLOY_LAST_INSPECTION_PANEL = booleanPreferencesKey("deploy_last_in
             sshCertificate = readSecret(prefs, SSH_CERTIFICATE_ENCRYPTED, SSH_CERTIFICATE, profile),
         )
     }.onIo()
+    internal data class SavedPanelCredentials(val user: String, val password: String, val fingerprint: String)
+
+    private fun panelFingerprintKey(profile: Int) = stringPreferencesKey("deploy_panel_fingerprint_$profile")
+
+    internal suspend fun savePanelFingerprint(profile: Int, fingerprint: String) {
+        dataStore.edit { it[panelFingerprintKey(profile)] = fingerprint }
+    }
+
+    internal suspend fun savedPanelCredentials(profile: Int): SavedPanelCredentials? {
+        val prefs = dataStore.data.first()
+        if (prefs[getProfileKey(DEPLOY_SERVER_CONFIGURED, profile)] != true) return null
+        val user = prefs[getProfileKey(DEPLOY_WEB_LOGIN, profile)].orEmpty()
+        val password = readSecret(prefs, DEPLOY_WEB_PASSWORD_ENCRYPTED, DEPLOY_WEB_PASSWORD, profile)
+        if (user.isBlank() || password.isBlank()) return null
+        return SavedPanelCredentials(user, password, prefs[panelFingerprintKey(profile)].orEmpty())
+    }
+
     /** Deploy metadata for the Flutter panel list. Never reads or returns passwords. */
     internal val deployedPanelServers: Flow<List<Map<String, Any>>> = dataStore.data.map { prefs ->
         (CsqttConstants.Profiles.MIN_INDEX..CsqttConstants.Profiles.MAX_INDEX).mapNotNull { slot ->
@@ -589,6 +606,7 @@ private val DEPLOY_LAST_INSPECTION_PANEL = booleanPreferencesKey("deploy_last_in
             if (host.isBlank()) return@mapNotNull null
             mapOf(
                 "id" to "deploy-$slot",
+                "slot" to slot,
                 "name" to (prefs[getProfileKey(DEPLOY_SERVER_NAME, slot)].orEmpty().ifBlank { host }),
                 "host" to host,
                 "port" to (prefs[getProfileKey(SERVER_WEB_PORT, slot)] ?: CsqttConstants.Network.DEFAULT_SERVER_WEB_PORT),

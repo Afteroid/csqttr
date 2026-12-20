@@ -960,19 +960,25 @@ async fn worker_loop(
         let get_config = config_guard.acquired;
         let turn_endpoint_cursor = endpoint_cursor.fetch_add(1, Ordering::Relaxed);
         let credential_generation = context.repair.credential_generation(id);
-        let (turn_host, turn_port) = match context.params.turn_ip_pool.select_target(id) {
-            Some((host, port)) => (
-                Some(host),
-                port.or_else(|| context.params.turn_port.clone()),
-            ),
-            None => (
-                context.params.turn_host.clone(),
-                context.params.turn_port.clone(),
-            ),
+        let (turn_host, turn_port) = if context.params.dion_turn_file.is_some() {
+            // Credentials issued by Dion apply to the relay selected from that conference.
+            (None, None)
+        } else {
+            match context.params.turn_ip_pool.select_target(id) {
+                Some((host, port)) => (
+                    Some(host),
+                    port.or_else(|| context.params.turn_port.clone()),
+                ),
+                None => (
+                    context.params.turn_host.clone(),
+                    context.params.turn_port.clone(),
+                ),
+            }
         };
         let target_turn_host = turn_host.clone();
         let session_config = SessionConfig {
             id,
+            dion_ice: context.params.dion_turn_file.is_some(),
             peer: context.params.peer,
             turn_host,
             turn_port,

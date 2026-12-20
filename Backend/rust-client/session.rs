@@ -77,6 +77,7 @@ impl std::error::Error for TurnAllocateError {
 
 pub struct SessionConfig {
     pub id: usize,
+    pub dion_ice: bool,
     pub peer: SocketAddr,
     pub turn_host: Option<Arc<str>>,
     pub turn_port: Option<Arc<str>>,
@@ -198,6 +199,23 @@ struct WriterRuntime {
     commands: mpsc::Receiver<WriterCommand>,
     shutdown: Arc<ShutdownCoordinator>,
     activity: Arc<AtomicU64>,
+}
+
+fn handle_server_notice(packet: &[u8], events: &crate::events::Events) -> bool {
+    use base64::Engine;
+    let Some(encoded) = packet.strip_prefix(b"NOTICE:") else {
+        return false;
+    };
+    if !encoded.is_empty()
+        && encoded.len() <= 600
+        && let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(encoded)
+        && let Ok(text) = std::str::from_utf8(&bytes)
+        && !text.trim().is_empty()
+        && !text.chars().any(|c| c.is_control() && c != '\n')
+    {
+        events.notice(text);
+    }
+    true
 }
 
 pub const MAX_ROUTING_CHUNKS: usize = 8192;
@@ -1013,6 +1031,29 @@ pub async fn run_session(
         let _ = ready.send(());
     }
     crate::log_error!("[СЕССИЯ #{}] Relay: {}", config.id, allocation.local_addr());
+    let mut turn_receiver = allocation.take_receiver()?;
+    if config.dion_ice {
+        let key = if config.client_wrap_key != [0; 32] {
+            &config.client_wrap_key
+        } else {
+            &config.wrap_key
+        };
+        let check = tokio::select! {
+            result = allocation.check_dion_ice(&mut turn_receiver, key) => result,
+            _ = cancel.cancelled() => {
+                let _ = tokio::time::timeout(DEALLOCATE_TIMEOUT, allocation.deallocate()).await;
+                return Ok(false);
+            }
+        };
+        match check {
+            Ok(true) => crate::log_error!("[СЕССИЯ #{}] ICE Диона: сервер подтвердил путь", config.id),
+            Ok(false) => crate::log_error!("[СЕССИЯ #{}] ICE Диона: сервер не ответил", config.id),
+            Err(error) => {
+                let _ = tokio::time::timeout(DEALLOCATE_TIMEOUT, allocation.deallocate()).await;
+                return Err(error.context("Проверка ICE Диона"));
+            }
+        }
+    }
     diagnostic.begin("channel_bind");
     let channel = tokio::select! {
         biased;
@@ -1032,6 +1073,7 @@ pub async fn run_session(
         config,
         runtime,
         allocation.clone(),
+        turn_receiver,
         turn_path,
         diagnostic,
     ));
@@ -1092,11 +1134,11 @@ async fn run_allocated_session(
     config: SessionConfig,
     mut runtime: SessionRuntime,
     allocation: Arc<TurnAllocation>,
+    turn_receiver: crate::turn::TurnReceiver,
     _turn_path: Arc<str>,
     mut diagnostic: crate::stream_diagnostics::StreamDiagnostics,
 ) -> Result<bool> {
     let session_cancel = CancellationToken::new();
-    let turn_receiver = allocation.take_receiver()?;
     crate::log_error!(
         "[СЕССИЯ #{}] [DIRECT] Прямой режим обфускации ({:?})",
         config.id,
@@ -1300,7 +1342,8 @@ async fn request_configuration(
     routing_reassembler: &mut RoutingReassembler,
     scale: WorkerScale<'_>,
 ) -> Result<bool> {
-    let request = build_registration_payload(config);
+    let mut request = build_registration_payload(config).to_vec();
+    request.extend_from_slice(b"|notice-v1");
     'attempts: for (attempt, timeout_ms) in CONFIG_RESPONSE_TIMEOUT_MS.into_iter().enumerate() {
         if !config.srtp_mode.uses_dtls()
             && config.client_wrap_key != [0; 32]
@@ -1331,6 +1374,9 @@ async fn request_configuration(
                     };
                     if is_panel_restart_notice(packet.as_slice()) {
                         events.panel_restart();
+                        continue;
+                    }
+                    if handle_server_notice(packet.as_slice(), events) {
                         continue;
                     }
                     if packet.as_slice().starts_with(b"ROUTING:") {
@@ -1540,6 +1586,9 @@ async fn reader_loop(
             }
             continue;
         }
+        if handle_server_notice(packet.as_slice(), &events) {
+            continue;
+        }
         if packet.as_slice().starts_with(b"ROUTING:") {
             if let Some(json) = routing_reassembler.feed(packet.as_slice()) {
                 events.routing(&json);
@@ -1660,6 +1709,7 @@ mod tests {
         .into();
         let config = SessionConfig {
             id: 0,
+            dion_ice: false,
             peer: "127.0.0.1:46000".parse().unwrap(),
             turn_host: None,
             turn_port: None,
@@ -1689,6 +1739,7 @@ mod tests {
     fn first_registration_announces_the_full_stream_set_before_the_feature_reply() {
         let config = SessionConfig {
             id: 1,
+            dion_ice: false,
             peer: "127.0.0.1:46000".parse().unwrap(),
             turn_host: None,
             turn_port: None,

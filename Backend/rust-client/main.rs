@@ -10,6 +10,8 @@ mod dispatcher;
 mod dns;
 #[path = "../shared/dtls.rs"]
 pub mod dtls;
+#[path = "../shared/ice.rs"]
+mod ice;
 mod events;
 mod gooby;
 mod logging;

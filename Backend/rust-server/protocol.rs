@@ -3195,6 +3195,33 @@ impl ProtocolEngine {
     }
 }
 
+fn authenticated_dion_ice_answer(
+    credentials: &CredentialSet,
+    peer: SocketAddr,
+    packet: &[u8],
+    now_slot: u32,
+) -> Option<Vec<u8>> {
+    use crate::ice::{self, Look, Message};
+    let message = Message::parse(packet)?;
+    if message.kind != ice::BINDING_REQUEST
+        || !message.is_controlling()
+        || Look::of_check(&message) != Look::Dion
+    {
+        return None;
+    }
+    let (server_ufrag, client_ufrag) = message.ufrags()?;
+    let client_ufrag = <[u8; ice::UFRAG_LEN]>::try_from(client_ufrag).ok()?;
+    credentials.entries.iter().find_map(|credential| {
+        let key = ice::IceKey::of(&credential.key);
+        let pair = key.pair_of(&client_ufrag, server_ufrag)?;
+        let slot = key.slot_of(&message.transaction, now_slot)?;
+        if !ice::fresh(slot, now_slot) || !message.verify(&pair.ps) {
+            return None;
+        }
+        Some(ice::answer(&message.transaction, peer, &pair.ps))
+    })
+}
+
 impl DataplaneLogic for ProtocolEngine {
     type Command = ProtocolCommand;
 
@@ -3205,6 +3232,17 @@ impl DataplaneLogic for ProtocolEngine {
         packet: &mut [u8],
         sink: &mut S,
     ) {
+        if crate::ice::is_stun(packet) {
+            if self.setup_budget > 0 {
+                self.setup_budget -= 1;
+                let slot = u32::try_from(self.wall_now / 60).unwrap_or(u32::MAX);
+                if let Some(answer) = authenticated_dion_ice_answer(&self.credentials, peer, packet, slot) {
+                    sink.send_udp_prioritized(peer, local_ip, false, true, |out| out.copy_from(&answer));
+                    sink.request_udp_flush();
+                }
+            }
+            return;
+        }
         if crate::dtls::is_dtls_packet(packet) {
             self.handle_dtls(peer, local_ip, packet, sink);
             return;
@@ -3985,6 +4023,7 @@ fn should_flush_udp_immediately(payload: &[u8]) -> bool {
     payload.starts_with(b"GETCONF:")
         || payload.starts_with(b"TUNCONF:")
         || payload.starts_with(b"ROUTING:")
+        || payload.starts_with(b"NOTICE:")
         || payload.starts_with(b"WORKERS:")
         || payload.starts_with(b"GETWORKERS:")
         || payload.starts_with(b"TUNWORKERS:")
@@ -4653,6 +4692,7 @@ async fn handle_getconf(
     let content = text.strip_prefix("GETCONF:").unwrap_or_default().trim();
     let parts: Vec<&str> = content.split('|').collect();
     let client_port = parts.first().copied().unwrap_or("9000").trim();
+    let supports_notices = parts.get(6).is_some_and(|part| part.trim() == "notice-v1");
 
     let (password, generation_text, session_salt, worker_text, desired_text) = if parts
         .get(2)
@@ -4850,6 +4890,7 @@ async fn handle_getconf(
         tunnel_ip,
         changed,
         routing_rule,
+        broadcast_notice,
         server_worker_limit,
     ) = {
         let mut db = db_write(app).await?;
@@ -4973,6 +5014,7 @@ async fn handle_getconf(
             tunnel_ip,
             changed,
             routing_rule,
+            db.broadcast_notice.clone(),
             server_worker_limit,
         )
     };
@@ -5041,6 +5083,17 @@ async fn handle_getconf(
         )?;
     }
     writer.write(response.as_bytes()).await?;
+    if supports_notices
+        && !reject_session
+        && worker_id == 1
+        && tunnel_ip.is_some()
+        && !broadcast_notice.is_empty()
+        && broadcast_notice.len() <= 450
+    {
+        use base64::Engine;
+        let encoded = base64::engine::general_purpose::STANDARD.encode(broadcast_notice);
+        let _ = writer.write(format!("NOTICE:{encoded}").as_bytes()).await;
+    }
     if !reject_session
         && worker_id <= 1
         && let Some(rule) = routing_rule
@@ -5423,6 +5476,40 @@ pub async fn password_janitor(app: Arc<App>) {
 mod tests {
     use super::*;
     use crate::model::PasswordEntry;
+
+    #[test]
+    fn dion_ice_requires_the_clients_key_and_recent_transaction() {
+        use crate::ice::{self, Look, Message};
+        let key = [7; 32];
+        let dtls = crate::dtls::derive_dtls_srtp_deterministic(&key);
+        let credentials = CredentialSet {
+            entries: vec![Credential {
+                password: Arc::from("fixture"),
+                key,
+                aes: make_aes_key(&key),
+                hmac: make_hmac_key(&key),
+                dtls_client_cipher_key: dtls.client_cipher_key,
+                dtls_client_aes: make_aes_key(&dtls.client_cipher_key),
+                dtls_client_hmac: make_hmac_key(&dtls.client_cipher_key),
+                dtls_server_cipher_key: dtls.server_cipher_key,
+            }],
+        };
+        let ice_key = ice::IceKey::of(&key);
+        let pair = ice_key.pair(*b"abcd", Look::Dion);
+        let txn = ice::client_transaction(&ice_key, &[1; 8], 100);
+        let check = ice::client_check(&pair, &txn, &[1; 8], 1, false, Look::Dion);
+        let peer = "192.0.2.3:12345".parse().unwrap();
+        let reply = authenticated_dion_ice_answer(&credentials, peer, &check, 100).unwrap();
+        let reply = Message::parse(&reply).unwrap();
+        assert_eq!(reply.kind, ice::BINDING_SUCCESS);
+        assert_eq!(reply.transaction, txn);
+        assert_eq!(reply.xor_mapped_address(), Some(peer));
+        assert!(reply.verify(&pair.ps));
+        assert!(authenticated_dion_ice_answer(&credentials, peer, &check, 200).is_none());
+        let wrong_pair = ice::IceKey::of(&[8; 32]).pair(*b"abcd", Look::Dion);
+        let wrong_check = ice::client_check(&wrong_pair, &txn, &[1; 8], 1, false, Look::Dion);
+        assert!(authenticated_dion_ice_answer(&credentials, peer, &wrong_check, 100).is_none());
+    }
 
     #[test]
     fn hot_tunnel_configuration_preserves_client_ip_and_replaces_dns() {

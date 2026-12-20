@@ -146,8 +146,9 @@ internal class WebTurnAccounts(context: Context) {
                         "Дион отклонил вход в конференцию."
                     }
                     if (frame.optString("method") == "server:you_joined") {
-                        return@exchange turnAssignments(frame.getJSONObject("params").getJSONArray("ice_servers"), 300,
-                            resolveDion = true)
+                        return@exchange DionTurnRelay.assignment(
+                            frame.getJSONObject("params").getJSONArray("ice_servers"), now() + 300,
+                        )
                     }
                 }
                 error("Дион не выдал TURN.")
@@ -245,7 +246,7 @@ internal class WebTurnAccounts(context: Context) {
         }
     }
 
-    private fun turnAssignments(servers: JSONArray, seconds: Long, resolveDion: Boolean = false): JSONArray {
+    private fun turnAssignments(servers: JSONArray, seconds: Long): JSONArray {
         val assignments = JSONArray()
         for (index in 0 until servers.length()) {
             val server = servers.optJSONObject(index) ?: continue
@@ -257,26 +258,11 @@ internal class WebTurnAccounts(context: Context) {
                 else -> listOf(server.optString("url"))
             }.filter { it.startsWith("turn:") || it.startsWith("turns:") }
             if (username.isBlank() || password.isBlank() || urls.isEmpty()) continue
-            val endpoints = if (resolveDion) urls.flatMap(::resolveDionEndpoint).distinct() else urls
             assignments.put(JSONObject().put("username", username).put("password", password)
-                .put("urls", JSONArray(endpoints)).put("expires_at", now() + seconds))
+                .put("urls", JSONArray(urls)).put("expires_at", now() + seconds))
         }
         check(assignments.length() > 0) { "Сервис не выдал TURN." }
         return assignments
-    }
-
-    private fun resolveDionEndpoint(endpoint: String): List<String> {
-        // Keep the hostname for TLS validation; for UDP/TCP the socket can dial a resolved address.
-        if (!endpoint.startsWith("turn:")) return listOf(endpoint)
-        val address = Uri.parse("turn://${endpoint.removePrefix("turn:").removePrefix("//")}")
-        val host = address.host ?: return listOf(endpoint)
-        if (!host.endsWith(".dion.vc")) return listOf(endpoint)
-        val suffix = address.encodedQuery?.let { "?$it" }.orEmpty()
-        val port = if (address.port > 0) address.port else 3478
-        val resolved = runCatching { java.net.InetAddress.getAllByName(host).toList() }.getOrDefault(emptyList())
-            .filterIsInstance<java.net.Inet4Address>()
-            .map { "turn:${it.hostAddress}:$port$suffix" }
-        return resolved + endpoint
     }
 
     private suspend fun <T> exchange(

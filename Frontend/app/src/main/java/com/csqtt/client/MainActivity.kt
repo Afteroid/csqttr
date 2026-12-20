@@ -1,6 +1,13 @@
 package com.csqtt.client
 
 import android.Manifest
+import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import com.csqtt.theme.*
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -10,11 +17,6 @@ import android.os.Build
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialShapes
 import kotlin.math.roundToInt
-import io.flutter.embedding.android.FlutterActivity
-import io.flutter.embedding.engine.FlutterEngine
-import io.flutter.plugin.common.EventChannel
-import io.flutter.plugin.common.MethodCall
-import io.flutter.plugin.common.MethodChannel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,8 +25,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -32,14 +32,23 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import org.json.JSONObject
 
-class MainActivity : FlutterActivity() {
+private class ThemeCall(val method: String, private val args: Map<String, Any?>) {
+    @Suppress("UNCHECKED_CAST")
+    fun <T> argument(key: String): T? = args[key] as? T
+    fun text(key:String):String = when(val value=args[key]) {
+        is String -> value
+        is Number, is Boolean -> value.toString()
+        else -> ""
+    }
+}
+
+class MainActivity : ComponentActivity() {
     companion object {
         @Volatile private var activeActivities = 0
         val isForeground: Boolean get() = activeActivities > 0
     }
 
     private val accounts by lazy { WebTurnAccounts(this) }
-    private var authorizing = false
     private var pendingLink: String? = null
     private val links = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
 
@@ -47,6 +56,8 @@ class MainActivity : FlutterActivity() {
         val discard = UpdateLaunchGuard.consumeStaleSavedState(this)
         super.onCreate(if (discard) null else savedInstanceState)
         receiveIntent(intent)
+        enableEdgeToEdge()
+        startThemeHost()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -67,6 +78,7 @@ class MainActivity : FlutterActivity() {
     private var pendingStart: Intent? = null
     private var subscriptionRefresh: Job? = null
     private var notificationsRequested = false
+    private var authorizing = false
     private val deployStore by lazy { SettingsStore(applicationContext, deployScope = true) }
     private var subscription: Pair<String, SubscriptionPreview>? = null
 
@@ -116,77 +128,417 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         work.cancel()
+        if(panelSession.isInitialized()) panelSession.value.close()
         super.onDestroy()
     }
 
-    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
-        super.configureFlutterEngine(flutterEngine)
-        val messenger = flutterEngine.dartExecutor.binaryMessenger
-        stream(EventChannel(messenger, "csqtt/import"), links)
-        MethodChannel(messenger, "csqtt/android").setMethodCallHandler { call, result ->
-            work.launch {
+
+    private val themePrefs by lazy { getSharedPreferences("compose_themes_v1", MODE_PRIVATE) }
+    private val themes by lazy { ThemeStore(File(filesDir, "themes")) }
+    private val selectedTheme = MutableStateFlow<ThemePack?>(null)
+    private val themeListing = MutableStateFlow<List<Map<String, Any?>>>(emptyList())
+    private val currentSettings = MutableStateFlow<Map<String, Any?>>(emptyMap())
+    private val messages = MutableStateFlow<String?>(null)
+    private var defaultTheme: ThemePack? = null
+    private val panelSession = lazy { NativePanelSession { url ->
+        runOnUiThread { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)) }
+    } }
+    private val relayRuntime get() = (application as CsqttApplication).panelRelay
+    private val p2pPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if(uri!=null) work.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    requireNotNull(contentResolver.openInputStream(uri)).use(relayRuntime::importRoute)
+                    if(panelSession.isInitialized()) panelSession.value.reset()
+                }
+                messages.value="P2P-маршрут сохранён. Раздача требует отдельного согласия."
+            } catch(e:CancellationException) { throw e }
+            catch (_:Exception) { messages.value="Не удалось добавить файл P2P-маршрута" }
+        }
+    }
+
+    private suspend fun confirmVolunteer(target:String):Boolean = kotlinx.coroutines.suspendCancellableCoroutine { result ->
+        val dialog=android.app.AlertDialog.Builder(this)
+            .setTitle("Разрешить раздачу?")
+            .setMessage("Устройство будет передавать запросы только к панели $target и только пока CSQTTR VPN подключён. Разрешение можно отозвать в настройках.")
+            .setPositiveButton("Разрешить") { _,_ -> if(result.isActive) result.resumeWith(Result.success(true)) }
+            .setNegativeButton("Отмена") { _,_ -> if(result.isActive) result.resumeWith(Result.success(false)) }
+            .setOnDismissListener { if(result.isActive) result.resumeWith(Result.success(false)) }
+            .create()
+        result.invokeOnCancellation { runOnUiThread { dialog.dismiss() } }
+        if(result.isActive) dialog.show()
+    }
+
+    private var routingOnlyFile = false
+    private var configOut: String? = null
+    private val configRead = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) work.launch {
+            try {
+                val json = withContext(Dispatchers.IO) {
+                    requireNotNull(contentResolver.openInputStream(uri)).use { input ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val chunk=ByteArray(8192)
+                        while(true) {
+                            val size=input.read(chunk); if(size<0) break
+                            require(out.size()+size<=2*1024*1024) { "Файл конфигурации слишком большой" }
+                            out.write(chunk,0,size)
+                        }
+                        out.toString(Charsets.UTF_8.name())
+                    }
+                }
+                handle(ThemeCall("importConfig",mapOf("json" to json,"routingOnly" to routingOnlyFile)))
+                currentSettings.value=settings()
+                messages.value="Настройки импортированы"
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { messages.value=e.message ?: "Не удалось импортировать файл" }
+        }
+    }
+    private val configWrite = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val json=configOut;configOut=null
+        if(uri!=null && json!=null) work.launch {
+            try {
+                withContext(Dispatchers.IO) { requireNotNull(contentResolver.openOutputStream(uri)).use { it.write(json.toByteArray()) } }
+                messages.value="Файл сохранён"
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { messages.value=e.message ?: "Не удалось сохранить файл" }
+        }
+    }
+    private val qrCaptureFile by lazy { File(cacheDir,"qr-capture/capture.jpg") }
+    private val qrCamera = registerForActivityResult(ActivityResultContracts.TakePicture()) { captured ->
+        if (captured) decodeQr(android.net.Uri.fromFile(qrCaptureFile)) { qrCaptureFile.delete() }
+        else qrCaptureFile.delete()
+    }
+    private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (allowed) launchQrCamera() else messages.value="Для сканирования нужен доступ к камере"
+    }
+    private fun launchQrCamera() {
+        try {
+            qrCaptureFile.parentFile?.mkdirs()
+            qrCaptureFile.delete()
+            qrCaptureFile.createNewFile()
+            val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.qr-files", qrCaptureFile)
+            qrCamera.launch(uri)
+        } catch (_: android.content.ActivityNotFoundException) {
+            qrCaptureFile.delete()
+            qrRead.launch("image/*")
+        }
+    }
+    private val qrRead = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if(uri!=null) decodeQr(uri)
+    }
+    private fun decodeQr(uri:android.net.Uri, cleanup:()->Unit = {}) {
+        work.launch {
+            try {
+                val link=withContext(Dispatchers.IO) {
+                    val options=android.graphics.BitmapFactory.Options().apply {inJustDecodeBounds=true}
+                    requireNotNull(contentResolver.openInputStream(uri)).use { android.graphics.BitmapFactory.decodeStream(it,null,options) }
+                    require(options.outWidth in 1..16000 && options.outHeight in 1..16000) { "Не удалось открыть изображение" }
+                    var sample=1
+                    while(maxOf(options.outWidth,options.outHeight)/sample>1600) sample*=2
+                    options.inJustDecodeBounds=false;options.inSampleSize=sample
+                    val image=requireNotNull(contentResolver.openInputStream(uri)).use {
+                        requireNotNull(android.graphics.BitmapFactory.decodeStream(it,null,options))
+                    }
+                    val width=image.width;val height=image.height;val pixels=IntArray(width*height)
+                    image.getPixels(pixels,0,width,0,0,width,height);image.recycle()
+                    val source=com.google.zxing.RGBLuminanceSource(width,height,pixels)
+                    com.google.zxing.qrcode.QRCodeReader().decode(com.google.zxing.BinaryBitmap(
+                        com.google.zxing.common.HybridBinarizer(source))).text
+                }
+                require(parseCsqttLink(link)!=null) { "QR не содержит ссылку CSQTTR" }
+                links.value=link
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { messages.value=e.message?.takeIf{it.isNotBlank()} ?: "QR-код не распознан" }
+            finally { cleanup() }
+        }
+    }
+    private val themePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) work.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    requireNotNull(contentResolver.openInputStream(uri)) { "Не удалось открыть ZIP" }.use(themes::install)
+                }
+                loadThemeList()
+                messages.value = "Тема установлена"
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { messages.value = e.message ?: "Не удалось установить тему" }
+        }
+    }
+
+    private suspend fun loadThemeList() {
+        val installed = withContext(Dispatchers.IO) { themes.installed() }
+        val stock = requireNotNull(defaultTheme)
+        themeListing.value = listOf(mapOf("id" to stock.id, "name" to stock.name, "version" to stock.version, "author" to stock.author)) +
+            installed.map { mapOf("id" to it.id, "name" to it.name, "version" to it.version, "author" to it.author) }
+    }
+
+    private fun startThemeHost() {
+        setContent {
+            val pack by selectedTheme.collectAsState()
+            val model by currentSettings.collectAsState()
+            val relayState by relayRuntime.state.collectAsState()
+            val menu by themeListing.collectAsState()
+            val running by TunnelManager.running.collectAsState()
+            val vpnReady by TunnelManager.vpnReady.collectAsState()
+            val starting by TunnelManager.starting.collectAsState()
+            val stopping by TunnelManager.stopping.collectAsState()
+            val paused by TunnelManager.autoPausedForWifi.collectAsState()
+            val uptime by TunnelManager.uptimeSeconds.collectAsState()
+            val logEntries by TunnelManager.logSnapshots.collectAsState()
+            val stats by TunnelManager.stats.collectAsState()
+            val msg by messages.collectAsState()
+            val serverNotice by TunnelManager.serverNotice.collectAsState()
+            LaunchedEffect(serverNotice) {
+                val text = serverNotice ?: return@LaunchedEffect
+                val notice = android.app.AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Сообщение сервера")
+                    .setMessage(text)
+                    .setPositiveButton("Закрыть", null)
+                    .setOnDismissListener { TunnelManager.dismissServerNotice() }
+                    .create()
                 try {
-                    result.success(handle(call))
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: IllegalArgumentException) {
-                    result.error("invalid", error.message, null)
-                } catch (error: IllegalStateException) {
-                    result.error("android", error.message, null)
-                } catch (_: Exception) {
-                    result.error("android", "Не удалось выполнить действие Android", null)
+                    notice.show()
+                    kotlinx.coroutines.awaitCancellation()
+                } finally {
+                    notice.setOnDismissListener(null)
+                    notice.dismiss()
+                }
+            }
+            val link by links.collectAsState()
+            val shown = pack
+            LaunchedEffect(msg) {
+                msg?.let { android.widget.Toast.makeText(this@MainActivity,it,android.widget.Toast.LENGTH_LONG).show() }
+                messages.value = null
+            }
+            if (shown != null) {
+                val current = shown.id == "main"
+                val phase = when {
+                    stopping -> "Отключение"
+                    paused -> "Приостановлено"
+                    running && vpnReady -> "Подключено"
+                    starting || running -> "Подключение"
+                    else -> "Отключено"
+                }
+                val logs = if(current) logEntries.takeLast(250).map { entry ->
+                    mapOf("id" to entry.id,"text" to entry.message,"message" to entry.message,
+                        "count" to entry.count,"error" to entry.isError,"level" to effectiveLogLevel(entry).name,
+                         "category" to when {
+                             entry.isError -> "ERR"
+                             entry.level?.name == "WARN" || entry.message.startsWith("[WARN]") -> "WARN"
+                             else -> "INFO"
+                         })
+                } else emptyList()
+                val profiles = model["profiles"] as? List<*> ?: emptyList<Any?>()
+                val profile = profiles.filterIsInstance<Map<*,*>>().find { it["slot"] == model["active"] }
+                key(shown) {
+                    DocumentTheme(shown, (if(current) model - listOf("flower", "badge") else model.filterKeys {
+                        it in setOf("version","theme","owner","showLogs","profiles","active")
+                    }) + mapOf(
+                        "running" to running,"starting" to starting,"stopping" to stopping,"paused" to paused,"busy" to busy(),
+                        "trueFlag" to true, "participantMode" to (model["owner"] != true),
+                        "status" to phase,"uptime" to uptime,"stats" to if (current) stats.ifBlank { "Ожидание данных..." } else "",
+                        "logs" to logs,"entries" to logs,
+                        "logTab" to (model["showLogs"] == true || model["owner"] == true),
+                        "themes" to menu.map { info -> info + ("selected" to (info["id"] == shown.id)) },
+                        "activeTheme" to shown.id,"currentTheme" to shown.id,
+                        "incomingLink" to if(current) link else null,
+                        "hasProfile" to (profile != null),
+                        "activeProfileName" to (profile?.get("name") ?: "Нет профиля"),
+                        "statusDetail" to (if(running) "%02d:%02d".format((uptime ?: 0L)/60,(uptime ?: 0L)%60) else "Нажмите для подключения"),
+                        "errorCount" to logs.count{it["category"]=="ERR"},
+                        "warningCount" to logs.count{it["category"]=="WARN"},
+                        "infoCount" to logs.count{it["category"]=="INFO"}
+                    ) + (if(current) relayState else emptyMap()), invoke = { action, args -> themeAction(shown,action,args) },
+                    startDialog = if(current && link != null) "importProfile" else null,
+                    dismissStartDialog = { links.value = null })
                 }
             }
         }
-        stream(EventChannel(messenger, "csqtt/state"), combine(
-            TunnelManager.running,
-            TunnelManager.starting,
-            TunnelManager.stopping,
-            TunnelManager.autoPausedForWifi,
-            TunnelManager.uptimeSeconds,
-        ) { running, starting, stopping, paused, uptime ->
-            mapOf("running" to running, "starting" to starting, "stopping" to stopping,
-                "paused" to paused, "uptime" to uptime)
-        })
-        stream(EventChannel(messenger, "csqtt/logs"), combine(
-            TunnelManager.stats, TunnelManager.logSnapshots,
-        ) { stats, logs ->
-            mapOf("stats" to stats, "entries" to logs.map { log ->
-                mapOf("id" to log.id, "message" to log.message, "count" to log.count,
-                    "error" to log.isError, "level" to effectiveLogLevel(log).name)
-            })
-        })
+        work.launch {
+            try {
+                val stock = withContext(Dispatchers.IO) { assets.open("main.zip").use(ThemeArchive::read) }
+                defaultTheme = stock
+                selectedTheme.value = pickTheme(themePrefs.getString("selected", "main").orEmpty()) ?: stock
+                loadThemeList()
+                currentSettings.value = settings()
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { messages.value = e.message ?: "Не удалось загрузить встроенную тему" }
+        }
     }
 
-    private fun stream(channel: EventChannel, flow: Flow<Any?>) {
-        channel.setStreamHandler(object : EventChannel.StreamHandler {
-            private var producer: Job? = null
+    private suspend fun pickTheme(id: String): ThemePack? = if (id == "main") defaultTheme
+        else withContext(Dispatchers.IO) { themes.load(id) }
 
-            override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
-                producer?.cancel()
-                producer = work.launch { flow.collect(events::success) }
+    private suspend fun themeAction(pack: ThemePack, action: String, args: Map<String, Any?>): Any? {
+        val bundled = pack === defaultTheme
+        fun string(key: String) = args[key]?.toString().orEmpty()
+        when (action) {
+            "theme.import" -> { themePicker.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed")); return null }
+            "theme.select" -> {
+                val id = string("id").ifBlank { string("value").ifBlank { string("target") } }
+                val next = requireNotNull(pickTheme(id)) { "Тема не найдена" }
+                selectedTheme.value = next
+                themePrefs.edit().putString("selected", next.id).apply()
+                return null
             }
-
-            override fun onCancel(arguments: Any?) {
-                producer?.cancel()
-                producer = null
+            "links.themes" -> { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://t.me/wdttcommunity/52160"))); return null }
+        }
+        if (!bundled) {
+            require(action in setOf("toggle","selectProfile")) { "Действие доступно только встроенной теме" }
+        }
+        if (bundled && action == "about.github") {
+            val user = string("user")
+            require(user.matches(Regex("[A-Za-z0-9-]{1,39}"))) { "Неверное имя GitHub" }
+            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/$user")))
+            return null
+        }
+        val reads = setOf("routing","profile","turn","servers","panelServers","server","vkAccounts","maxBinding","resource","apps")
+        val enabled = setOf("toggle","clearLogs","selectProfile","saveProfile","removeProfile","importProfile","dismissImport",
+            "setting","saveRouting","ruleCount","turnPing","saveTurn","saveCustomTurnIps",
+            "saveServer","deployAction","saveServerGroup","deleteServerGroup","selectServerGroup","openPanelBrowser",
+            "repository","communityLink","subscriptionPreview","subscriptionImport","resourceControl","vkSelectAccount","vkRemoveAccount",
+            "maxBind","maxUnbind","dionLogin","dionLogout","vkLogin","importConfig","exportConfig","copyLogs") + reads
+        if (bundled && action == "panel.client.copy") {
+            val link=withContext(Dispatchers.IO){panelSession.value.clientLink(string("id"))}
+            val clip=android.content.ClipData.newPlainText("CSQTTR",link)
+            clip.description.extras=android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE",true) }
+            (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(clip)
+            messages.value="Ссылка скопирована"
+            return null
+        }
+        if (bundled && action == "panel.openSaved") {
+            val slot = string("slot").toIntOrNull()
+                ?.takeIf { it in CsqttConstants.Profiles.MIN_INDEX..CsqttConstants.Profiles.MAX_INDEX }
+                ?: error("Выберите сервер")
+            val server = deployStore.deployedPanelServers.first().firstOrNull { it["slot"] == slot }
+                ?: error("Сервер уже удалён")
+            deployStore.saveActiveProfile(slot)
+            return withContext(Dispatchers.IO) {
+                val session = panelSession.value
+                val opened = session.action("panel.open", server)
+                val credentials = deployStore.savedPanelCredentials(slot) ?: return@withContext opened
+                val login = mapOf("user" to credentials.user, "password" to credentials.password, "p2p" to false)
+                try {
+                    try {
+                        session.action("panel.login", login)
+                    } catch (e: NativePanelTlsException) {
+                        if (credentials.fingerprint.isEmpty()) throw e
+                        session.action("panel.login", login + ("pin" to credentials.fingerprint))
+                    }
+                } catch (e: NativePanelException) {
+                    opened + ("loginError" to e.message.orEmpty())
+                }
             }
-        })
+        }
+        if (bundled && action.startsWith("panel.")) {
+            return withContext(Dispatchers.IO) {
+                panelSession.value.action(action,args,relayRuntime.ownerRoutes())
+            }
+        }
+        if (bundled && action == "p2p.import") {
+            p2pPicker.launch(arrayOf("application/json","application/octet-stream"))
+            return null
+        }
+        if (bundled && action == "p2p.forget") {
+            withContext(Dispatchers.IO) {
+                relayRuntime.forget(string("role").let { if(it=="volunteer") "peer" else it })
+                if(panelSession.isInitialized()) panelSession.value.reset()
+            }
+            return null
+        }
+        if (bundled && action == "p2p.consent") {
+            val wanted = string("value")=="true"
+            if(wanted) {
+                val target = withContext(Dispatchers.IO) { relayRuntime.volunteerTarget() }
+                requireNotNull(target) { "Не добавлен P2P-маршрут для раздачи" }
+                if (!confirmVolunteer(target)) return null
+            }
+            withContext(Dispatchers.IO) { relayRuntime.setConsent(wanted) }
+            return null
+        }
+        if (bundled && action == "accounts.documentation") {
+            val url = when(string("provider")) {
+                "vk" -> "https://github.com/VKCOM/vkid-android-sdk"
+                "max" -> "https://legal.max.ru/openclient-docs"
+                "dion" -> "https://faq.dion.vc/ru/deployment-settings/api"
+                else -> throw IllegalArgumentException("Неизвестный провайдер")
+            }
+            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE))
+            return null
+        }
+        if (bundled && action == "profile.qr.camera") {
+            if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) launchQrCamera()
+            else cameraPermission.launch(Manifest.permission.CAMERA)
+            return null
+        }
+        if (bundled && action == "profile.qr") { qrRead.launch("image/*"); return null }
+        if (bundled && action == "config.import") {
+            routingOnlyFile=string("routingOnly")=="true"
+            configRead.launch(arrayOf("application/json","application/octet-stream","text/plain")); return null
+        }
+        if (bundled && action == "config.export") {
+            val routing = string("routingOnly")=="true"
+            configOut = handle(ThemeCall("exportConfig",mapOf("routingOnly" to routing)))?.toString()
+            configWrite.launch(if(routing) "csqttr-routing.json" else "csqttr-config.json")
+            return null
+        }
+        if (bundled && action == "profile.clipboard") {
+            val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            val link = clipboard.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty().trim()
+            require(parseCsqttLink(link) != null) { "В буфере нет ссылки CSQTTR" }
+            return link
+        }
+        val op = when(action) {
+            "load" -> string("name").ifBlank { string("target") }
+            "panel.open" -> "openPanelBrowser"
+            "routing.apps" -> "apps"
+            else -> action
+        }
+        require(op in (if (action == "load") reads else enabled)) { "Действие пока недоступно" }
+        val normalized = args.toMutableMap()
+        if (op == "selectProfile") normalized["slot"] = string("slot").ifBlank { string("value") }.toIntOrNull()
+        listOf("add","routingOnly","templates","white","ack","makeActive","choose").forEach { key ->
+            if (normalized[key] == "true" || normalized[key] == "false") normalized[key] = string(key)=="true"
+        }
+        if (op == "openPanelBrowser" && string("url").isBlank()) {
+            val host = string("host")
+            require(host.matches(Regex("[A-Za-z0-9.-]{1,253}"))) { "Нужен адрес панели" }
+            val port=string("port").toIntOrNull()?.takeIf{it in 1..65535} ?: 443
+            normalized["url"]=android.net.Uri.Builder().scheme("https").encodedAuthority("$host:$port")
+                .path("/"+string("path").trim('/')).build().toString()
+        }
+        if (op == "saveRouting") {
+            val source = handle(ThemeCall("routing", emptyMap())) as? Map<*, *> ?: emptyMap<Any?, Any?>()
+            source.forEach { (k,v) -> if (k is String && v != null) normalized.putIfAbsent(k,v) }
+        }
+        if (op == "setting" && normalized["value"] in setOf("true","false")) normalized["value"] = string("value") == "true"
+        listOf("duration","slot").forEach { k -> if(normalized[k] is String) normalized[k] = normalized[k].toString().toIntOrNull() }
+        val result = handle(ThemeCall(op,normalized))
+        if (op == "copyLogs" || op == "exportConfig") {
+            (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(
+                android.content.ClipData.newPlainText("CSQTTR", result?.toString().orEmpty()))
+            return null
+        }
+        if (op !in reads && op !in setOf("ruleCount","turnPing","subscriptionPreview")) currentSettings.value = settings()
+        return result
     }
 
-    private suspend fun handle(call: MethodCall): Any? = when (call.method) {
+    private suspend fun handle(call: ThemeCall): Any? = when (call.method) {
         "settings" -> settings()
-        "peerDirectory" -> withContext(Dispatchers.IO) { PanelPeerSettings(this@MainActivity).readDirectory() }
         "setting" -> updateSetting(call)
         "toggle" -> toggle()
         "clearLogs" -> TunnelManager.clearLogsForUi()
         "copyLogs" -> TunnelManager.logs.toLogExport(TunnelManager.stats.value)
-        "profile" -> mapOf("name" to store.profileNames.first()[store.activeProfile.first()].orEmpty(),
-            "host" to store.peer.first(), "port" to store.serverPeerPort.first(),
-            "workers" to store.workersPerHash.first(),
-            "workersMax" to (store.readProfileConnectionSettings(store.activeProfile.first())
-                .subscriptionPower.takeIf { it in 10..100 } ?: CsqttConstants.Tunnel.MAX_WORKERS),
-            "password" to store.connectionPasswordState.first().value)
+        "profile" -> {
+            val slot = call.argument<Int>("slot") ?: store.activeProfile.first()
+            require(slot in store.occupiedProfiles.first()) { "Профиль удалён" }
+            val profile = store.readProfileConnectionSettings(slot)
+            mapOf("slot" to slot, "name" to store.profileNames.first()[slot].orEmpty(),
+                "host" to profile.peer, "port" to profile.serverPeerPort,
+                "workers" to profile.workersPerHash,
+                "workersMax" to (profile.subscriptionPower.takeIf { it in 10..100 } ?: CsqttConstants.Tunnel.MAX_WORKERS),
+                "passwordSet" to profile.connectionPassword.isNotBlank(), "linkMode" to profile.csqttLinkMode)
+        }
         "selectProfile" -> {
             require(!busy()) { "Остановите туннель перед сменой профиля" }
             val slot = requireNotNull(call.argument<Int>("slot"))
@@ -194,6 +546,12 @@ class MainActivity : FlutterActivity() {
             store.saveActiveProfile(slot)
         }
         "saveProfile" -> saveProfile(call)
+        "removeProfile" -> {
+            require(!busy()) { "Остановите туннель перед удалением профиля" }
+            val slot = requireNotNull(call.argument<Int>("slot"))
+            require(slot in store.occupiedProfiles.first()) { "Профиль уже удалён" }
+            store.clearProfile(slot)
+        }
         "importProfile" -> {
             require(!busy()) { "Остановите туннель перед импортом профиля" }
             importLink(call.text("link").trim())
@@ -216,7 +574,7 @@ class MainActivity : FlutterActivity() {
             mapOf("name" to server.serverName.ifBlank { server.ip }, "host" to server.ip)
         }
         "saveServer" -> saveServer(call)
-        "deployAction" -> deployAction(call.text("operation"))
+        "deployAction" -> deployAction(call.text("operation"), call.text("slot").toIntOrNull())
         "servers" -> listServers()
         "panelServers" -> mapOf("servers" to deployStore.deployedPanelServers.first())
         "openPanelBrowser" -> {
@@ -242,23 +600,27 @@ class MainActivity : FlutterActivity() {
         }
         "saveTurn" -> saveTurn(call)
         "saveCustomTurnIps" -> saveCustomTurnIps(call)
-        "swapAssets" -> swapAssets(call)
         "maxBinding" -> mapOf("groupUrl" to accounts.account("max")?.optString("group_id")
             ?.takeIf(String::isNotBlank)?.let { "${WebTurnAccounts.MAX_WEB}/$it" })
-        "maxBind" -> login("max")
-        "maxUnbind" -> logout("max")
+        "maxBind" -> { login("max"); handle(ThemeCall("maxBinding", emptyMap())) }
+        "maxUnbind" -> { logout("max"); handle(ThemeCall("maxBinding", emptyMap())) }
         "dionLogin" -> login("dion")
         "dionLogout" -> logout("dion")
         "vkAccounts" -> mapOf("ids" to store.savedVkAccountIds.first())
+        "vkLogin" -> {
+            loginVk(call.argument<Boolean>("choose") == true)
+            handle(ThemeCall("vkAccounts", emptyMap()))
+        }
         "vkSelectAccount" -> {
             require(!busy()) { "Остановите туннель перед сменой аккаунта" }
             store.selectSavedVkAccount(call.text("id"))
+            handle(ThemeCall("vkAccounts", emptyMap()))
         }
         "vkRemoveAccount" -> {
             require(!busy()) { "Остановите туннель перед сменой аккаунта" }
             store.removeSavedVkAccount(call.text("id"))
+            handle(ThemeCall("vkAccounts", emptyMap()))
         }
-        "vkLogin" -> loginVk(call.argument<Boolean>("choose") == true)
         "subscriptionPreview" -> previewSubscription(call.text("url"))
         "subscriptionImport" -> importSubscription(call.text("url"))
         "resource" -> resources()
@@ -285,9 +647,13 @@ class MainActivity : FlutterActivity() {
         else -> throw IllegalArgumentException("Неизвестная команда")
     }.let { if (it == Unit) null else it }
 
-    private suspend fun deployAction(operation: String): String {
+    private suspend fun deployAction(operation: String, slot: Int?): String {
         require(operation in setOf("check", "install")) { "Неизвестное действие" }
         require(!DeployManager.isDeploying.value) { "Дождитесь окончания операции" }
+        if (slot != null) {
+            require(deployStore.deployedPanelServers.first().any { it["slot"] == slot }) { "Сервер уже удалён" }
+            deployStore.saveActiveProfile(slot)
+        }
         val server = deployStore.deploySettingsSnapshot.first()
         require(server.isLoaded && server.ip.isNotBlank()) { "Выберите сервер" }
         val port = server.sshPort.toIntOrNull() ?: CsqttConstants.Network.DEFAULT_SSH_PORT
@@ -318,8 +684,10 @@ class MainActivity : FlutterActivity() {
                 passphrase, server.sshCertificate, server.dockerInstall,
                 if (server.secretPathEnabled && mode != DeployActionMode.Update) settings.secretPathUuid else "",
                 mode, action.instance,
+                onPanelFingerprint = { deployStore.savePanelFingerprint(server.profile, it) },
             )
             check(success) { "Установка не завершена. Подробности в логах." }
+            deployStore.saveDeployedServer(server.profile, server.ip, action.peerPort, action.webPort)
             deployStore.saveServerConfigured(true)
             return "Установка завершена."
         } finally {
@@ -327,7 +695,7 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private suspend fun saveServer(call: MethodCall) {
+    private suspend fun saveServer(call: ThemeCall) {
         require(!DeployManager.isDeploying.value) { "Дождитесь окончания установки" }
         val host = call.text("host").trim()
         require(host.isNotBlank() && host.none(Char::isWhitespace)) { "Укажите адрес сервера" }
@@ -384,7 +752,7 @@ class MainActivity : FlutterActivity() {
         } catch (_: Exception) { null }
     }
 
-    private suspend fun saveServerGroup(call: MethodCall) {
+    private suspend fun saveServerGroup(call: ThemeCall) {
         val id = call.text("id").trim().ifBlank { java.util.UUID.randomUUID().toString() }
         val name = call.text("name").trim()
         require(name.isNotBlank()) { "Укажите имя сервера" }
@@ -447,7 +815,7 @@ class MainActivity : FlutterActivity() {
         groupsFile.writeText(out.toString())
     }
 
-    private suspend fun deleteServerGroup(call: MethodCall) {
+    private suspend fun deleteServerGroup(call: ThemeCall) {
         val id = call.text("id").trim()
         require(id.isNotBlank()) { "Укажите ID группы" }
         val groupsFile = File(filesDir, "csqtt/server_groups.json")
@@ -477,7 +845,7 @@ class MainActivity : FlutterActivity() {
         } catch (_: Exception) {}
     }
 
-    private suspend fun selectServerGroup(call: MethodCall) {
+    private suspend fun selectServerGroup(call: ThemeCall) {
         val id = call.text("id").trim()
         require(id.isNotBlank()) { "Укажите ID группы" }
         val groupsFile = File(filesDir, "csqtt/server_groups.json")
@@ -504,7 +872,7 @@ class MainActivity : FlutterActivity() {
         } catch (_: Exception) {}
     }
 
-    private suspend fun saveTurn(call: MethodCall) {
+    private suspend fun saveTurn(call: ThemeCall) {
         val limit = call.text("limit")
         require(limit in setOf("ALL", "1", "2", "4", "9"))
         val selected = call.text("selected")
@@ -514,40 +882,10 @@ class MainActivity : FlutterActivity() {
         store.saveSelectedTurnSubnet(selected, ipLimit = limit)
     }
 
-    private suspend fun saveCustomTurnIps(call: MethodCall) {
+    private suspend fun saveCustomTurnIps(call: ThemeCall) {
         val ips = call.text("ips").trim()
         require(!busy()) { "Остановите туннель перед изменением настроек" }
         store.saveCustomTurnIps(ips)
-    }
-
-    private suspend fun swapAssets(call: MethodCall) {
-        require(!busy()) { "Остановите туннель перед заменой ассетов" }
-        // Copy assets from UI_TEST to app's files directory
-        withContext(Dispatchers.IO) {
-            try {
-                val sourceDir = File("/home/endlad/Рабочий стол/PROJECT/UI_TEST/Frontend/flutter_ui/assets")
-                val destDir = File(filesDir, "flutter_assets")
-                if (sourceDir.exists() && sourceDir.isDirectory) {
-                    copyDirectory(sourceDir, destDir)
-                    // Also save a marker file
-                    File(filesDir, "assets_swapped.marker").writeText(System.currentTimeMillis().toString())
-                }
-            } catch (e: Exception) {
-                throw IllegalArgumentException("Failed to swap assets: ${e.message}")
-            }
-        }
-    }
-
-    private fun copyDirectory(source: File, dest: File) {
-        if (!dest.exists()) dest.mkdirs()
-        source.listFiles()?.forEach { file ->
-            val destFile = File(dest, file.name)
-            if (file.isDirectory) {
-                copyDirectory(file, destFile)
-            } else {
-                file.copyTo(destFile, overwrite = true)
-            }
-        }
     }
 
     private suspend fun importLink(link: String) {
@@ -602,7 +940,7 @@ class MainActivity : FlutterActivity() {
                 dialog.setContentView(content)
                 dialog.show()
                 dialog.window?.setLayout(-1, -1)
-                session?.attach(view)
+                session.attach(view)
             }
             if (token != null) store.saveVkAccessToken(token.token, token.userId)
         } finally {
@@ -655,7 +993,16 @@ class MainActivity : FlutterActivity() {
         val names = store.profileNames.first()
         val participant = store.csqttLinkMode.first()
         val linkHasHashes = participant && !parseCsqttLink(store.csqttLink.first())?.hashes.isNullOrEmpty()
-        val auth = store.vkAuthMode.first()
+        val savedAuth = store.vkAuthMode.first()
+        val auth = if (linkHasHashes && savedAuth == CsqttConstants.VkAuth.MODE_AUTO_JS) {
+            CsqttConstants.VkAuth.MODE_CALLS
+        } else savedAuth
+        val srtp = store.srtpMode.first()
+        val fingerprint = store.selectedFingerprint.first()
+        val theme = store.themeMode.first()
+        val transport = store.turnTransport.first()
+        val vpnDns = store.vpnDns.first()
+        val strategy = store.goobyStrategy.first()
         return mapOf(
             "version" to BuildConfig.VERSION_NAME.substringBefore("-"),
             "active" to store.activeProfile.first(),
@@ -666,8 +1013,10 @@ class MainActivity : FlutterActivity() {
             "participant" to participant,
             "linkHasHashes" to linkHasHashes,
             "extraWorkers" to store.extraWorkers.first(),
-            "srtp" to store.srtpMode.first(),
-            "fingerprint" to store.selectedFingerprint.first(),
+            "srtp" to srtp,
+            "srtpLabel" to if (srtp == "auto") "Авто" else srtp.uppercase(),
+            "fingerprint" to fingerprint,
+            "fingerprintLabel" to fingerprint.replaceFirstChar(Char::uppercaseChar),
             "peerEnabled" to PanelPeerSettings(this).enabled,
             "dionAuthorized" to (accounts.account("dion") != null),
             "vkAuthorized" to !store.vkAccessToken.first().isNullOrBlank(),
@@ -675,27 +1024,46 @@ class MainActivity : FlutterActivity() {
             "autoJsAcknowledged" to store.autoJsRiskAcknowledged.first(),
             "showLogs" to store.participantShowLogs.first(),
             "logging" to store.loggingEnabled.first(),
-            "theme" to store.themeMode.first(),
-            "auth" to if (linkHasHashes && auth == CsqttConstants.VkAuth.MODE_AUTO_JS) {
-                CsqttConstants.VkAuth.MODE_CALLS
-            } else auth,
-            "transport" to store.turnTransport.first(),
+            "theme" to theme,
+            "themeLabel" to when (theme) {
+                "dark" -> "Тёмная"
+                "light" -> "Светлая"
+                else -> "Системная"
+            },
+            "auth" to auth,
+            "authLabel" to when (auth) {
+                CsqttConstants.VkAuth.MODE_AUTO_JS -> "Авто ВК"
+                CsqttConstants.VkAuth.MODE_WORKSPACE -> "VK Workspace"
+                CsqttConstants.VkAuth.MODE_MAX -> "MAX"
+                CsqttConstants.VkAuth.MODE_DION -> "Дион"
+                else -> "Авто"
+            },
+            "transport" to transport,
+            "transportLabel" to if (transport == CsqttConstants.Tunnel.TURN_TRANSPORT_TCP_TLS) "TCP" else "UDP",
             "gooby" to store.goobyEnabled.first(),
-            "vpnDns" to store.vpnDns.first(),
-            "strategy" to store.goobyStrategy.first(),
+            "vpnDns" to vpnDns,
+            "vpnDnsLabel" to if (vpnDns == "cloudflare") "Cloudflare" else "Как на сервере",
+            "strategy" to strategy,
+            "strategyLabel" to when (strategy) {
+                "gentle" -> "Мягкая"
+                "extended" -> "Расширенная"
+                else -> "Текущая"
+            },
             "pauseWifi" to store.autoPauseOnWifi.first(),
             "customTurnIps" to store.customTurnIps.first(),
-            "assetsSwapped" to File(filesDir, "assets_swapped.marker").exists(),
         ) + shapes
     }
 
-    private suspend fun updateSetting(call: MethodCall) {
+    private suspend fun updateSetting(call: ThemeCall) {
         val key = call.text("key")
         fun enabled() = call.argument<Boolean>("value") == true
         fun mode() = call.text("value")
         when (key) {
             "owner" -> store.saveUiOwnerMode(enabled())
-            "peerEnabled" -> withContext(Dispatchers.IO) { PanelPeerSettings(this@MainActivity).setEnabled(enabled()) }
+            "peerEnabled" -> withContext(Dispatchers.IO) {
+                relayRuntime.setEnabled(enabled())
+                if (panelSession.isInitialized()) panelSession.value.reset()
+            }
             "showLogs" -> store.saveParticipantShowLogs(enabled())
             "logging" -> {
                 store.saveLoggingEnabled(enabled())
@@ -735,20 +1103,33 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private suspend fun saveProfile(call: MethodCall) {
+    private suspend fun saveProfile(call: ThemeCall) {
         require(!busy()) { "Остановите туннель перед изменением профиля" }
-        val slot = if (call.argument<Boolean>("add") == true) {
-            requireNotNull(store.findFirstFreeProfile()) { "Нет свободных профилей" }
-        } else store.activeProfile.first()
+        val add = call.argument<Boolean>("add") == true
+        val slot = if (add) requireNotNull(store.findFirstFreeProfile()) { "Нет свободных профилей" } else {
+            val candidate = requireNotNull(call.argument<Int>("slot")) { "Не указан профиль" }
+            require(candidate in store.occupiedProfiles.first()) { "Профиль уже удалён" }
+            candidate
+        }
+        val existing = if (add) null else store.readProfileConnectionSettings(slot)
+        if (existing?.csqttLinkMode == true) {
+            // Imported/subscribed endpoint and credentials are owned by the link or subscription.
+            call.text("workers").toIntOrNull()?.let { workers ->
+                val max=existing.subscriptionPower.takeIf { it in 10..100 } ?: CsqttConstants.Tunnel.MAX_WORKERS
+                store.saveProfileWorkersPerHash(slot,workers.coerceIn(1,max))
+            }
+            store.saveProfileName(slot, call.text("name").trim().ifBlank { "Профиль ${slot + 1}" })
+            return
+        }
         val host = call.text("host").trim()
-        require(host.isNotEmpty() && ':' !in host && host.none(Char::isWhitespace)) { "Укажите адрес сервера" }
+        require(host.isNotEmpty() && host.length<=253 && ':' !in host && host.none(Char::isWhitespace)) { "Укажите адрес сервера" }
         val port = call.text("port").toIntOrNull()
         require(port != null && port in 1..65535) { "Укажите порт от 1 до 65535" }
-        val password = call.text("password")
-        val workers = call.text("workers").toIntOrNull() ?: 10
+        val password = call.text("password").ifEmpty { existing?.connectionPassword.orEmpty() }
+        val workers = call.text("workers").toIntOrNull() ?: (existing?.workersPerHash ?: 10)
         store.saveProfileConnectionSettings(slot, host, port, password, workers)
         store.saveProfileName(slot, call.text("name").trim().ifBlank { "Профиль ${slot + 1}" })
-        store.saveActiveProfile(slot)
+        if (add) store.saveActiveProfile(slot)
     }
 
     private suspend fun routing(): Map<String, Any?> = mapOf(
@@ -784,7 +1165,7 @@ class MainActivity : FlutterActivity() {
             .sortedBy { it["label"].toString().lowercase() }
     }
 
-    private suspend fun saveRouting(call: MethodCall) {
+    private suspend fun saveRouting(call: ThemeCall) {
         val kind = call.text("kind")
         require(kind == "app" || !TunnelManager.serverRoutingActive.value) { "Правила управляются сервером" }
         val white = call.argument<Boolean>("white") == true
@@ -821,7 +1202,7 @@ class MainActivity : FlutterActivity() {
         TunnelManager.stopping.value || TunnelManager.autoPausedForWifi.value
 
     private suspend fun toggle() {
-        if (TunnelManager.stopping.value || pendingStart != null || authorizing) return
+        if (TunnelManager.stopping.value || pendingStart != null) return
         if (busy()) {
             startService(Intent(this, TunnelService::class.java).apply { action = QuickTunnelAction.STOP })
             return
@@ -841,7 +1222,6 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    @Deprecated("Flutter's embedding dispatches activity results here.")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != 710) return
@@ -854,5 +1234,4 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun MethodCall.text(key: String) = argument<String>(key).orEmpty()
 }

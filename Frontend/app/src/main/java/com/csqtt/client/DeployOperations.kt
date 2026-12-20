@@ -662,6 +662,7 @@ internal suspend fun performDeploy(
     secretPath: String = "",
     mode: DeployActionMode = DeployActionMode.Install,
     instance: DeployInstance = DeployInstance.MAIN,
+    onPanelFingerprint: suspend (String) -> Unit = {},
 ): Boolean = withContext(Dispatchers.IO) {
     var ssh: SshjClient? = null
     var tempDir: File? = null
@@ -699,6 +700,12 @@ internal suspend fun performDeploy(
         }
         suspend fun extractAsset(assetName: String): File {
             val target = File(workingDir, assetName)
+            val testAsset = "debug-$assetName"
+            if (BuildConfig.DEBUG && context.assets.list("").orEmpty().contains(testAsset)) {
+                context.assets.open(testAsset).use { input -> target.outputStream().use { input.copyTo(it) } }
+                check(target.length() > 0) { "Локальное тестовое ядро отсутствует" }
+                return target
+            }
             if (context.assets.list("")?.contains("server-downloads.json") == true) {
                 val manifest = context.assets.open("server-downloads.json").bufferedReader().use { JSONObject(it.readText()) }
                 val entry = manifest.getJSONObject(assetName)
@@ -809,6 +816,21 @@ internal suspend fun performDeploy(
                     "$actionLabel завершена · служба CSQTT активна"
                 }
             )
+            val configDir = if (instance == DeployInstance.SIDE) "/etc/csqtt25" else "/etc/csqtt"
+            val certificate = sshClient.execResult(
+                rootCommand("openssl x509 -in $configDir/web_cert.pem -noout -fingerprint -sha256", pass),
+                timeout = 10_000L,
+            )
+            val fingerprint = certificate.output.lineSequence().mapNotNull { line ->
+                line.substringAfter('=', "").trim().takeIf {
+                    it.matches(Regex("(?i)[a-f0-9]{2}(:[a-f0-9]{2}){31}"))
+                }
+            }.firstOrNull()
+            if (certificate.exitStatus == 0 && fingerprint != null) {
+                onPanelFingerprint(fingerprint)
+            } else {
+                TunnelManager.addDeployWarningLog("Не удалось получить SHA-256 сертификата панели через SSH")
+            }
             DeployManager.stopDeploy("success")
             return@withContext true
         } else {

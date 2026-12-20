@@ -33,10 +33,9 @@ JDK, Android SDK/NDK и Rust для Windows-сборки устанавлива�
 
 ## Android
 
-Нужны Flutter 3.50.3 в `PATH`, JDK 21, Android SDK Platform 37 (`platforms;android-37.0`),
-Android SDK Platform 36 (`platforms;android-36`) и 35 (`platforms;android-35`) для Flutter-модуля и его плагинов,
-Build Tools 36.0.0, NDK r28c (`ndk;28.2.13676358`), CMake 3.22.1 и `cargo-ndk`.
-Для 32-битного LuaJIT при сборке armeabi-v7a на Ubuntu x86_64 нужен `gcc-multilib`.
+Нужны Python 3, JDK 21, Android SDK Platform 37 (`platforms;android-37.0`),
+Android Build Tools 36.0.0, NDK r28c и Rust с `cargo-ndk`. Flutter для сборки не нужен.
+Встроенная тема автоматически упаковывается из `Frontend/MainTheme` в `main.zip`.
 
 ```bash
 sudo apt-get install build-essential gcc-multilib cmake clang pkg-config ninja-build
@@ -56,23 +55,18 @@ Gradle можно также задать в `Frontend/local.properties`. Для
 `KEYSTORE_PASSWORD`, `KEY_ALIAS` и `KEY_PASSWORD` и запустите
 `python3 build.py android --variant release`.
 
-## Flutter Preview
-
-Для отладочной сборки установите Flutter 3.50.3 и добавьте `flutter` в PATH.
-Помимо SDK для основного Android-приложения нужен пакет `platforms;android-36`
-для Flutter-модуля. Сами SDK разместите по путям без кириллицы: Gradle
-Flutter-модуля считывает путь к SDK из Java properties.
-Цветовые значения взяты из [палитр FOCSQ для mobile/](https://github.com/luminescq/focsq/blob/30bcdcbfd20d26e1436b029d0604c3901fb2eea2/mobile/app/src/main/java/com/csqtt/client/ui/v2/design/V2Colors.kt).
+## Compose Preview
 
 ```bash
-python3 build.py android --flutter-preview --abis arm64-v8a
-adb install -r Output/android/flutter-preview/app-arm64-v8a-debug.apk
+python3 main.py android --compose-preview --abis arm64-v8a --test
+adb install -r Output/android/compose-preview/app-arm64-v8a-debug.apk
 ```
 
-Эта сборка устанавливается отдельным пакетом `csqttr.quic.amurcanov.flutterdev`.
-Обычная и тестовая сборки используют Flutter для экранов приложения. Для входа
-в Дион, MAX и VK приложение показывает страницы провайдеров в Android WebView.
-`--frame-timing` выводит замеры рендера в `adb logcat`.
+Этот APK использует пакет `csqttr.quic.amurcanov.composetest`.
+Он ставится рядом с SSH Fix (`csqttr.quic.amurcanov.forktest`) и не читает его данные.
+`Frontend/Engine` содержит только движок XML и валидатор, а экраны и ассеты
+по умолчанию остаются в `Frontend/MainTheme`. См. [формат тем](Frontend/Engine/THEME_FORMAT.md).
+
 
 ## Релизы в GitHub Actions
 

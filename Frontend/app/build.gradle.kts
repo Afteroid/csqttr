@@ -67,6 +67,7 @@ val verifyReleaseSigning = tasks.register("verifyReleaseSigning") {
 android {
     namespace = "com.csqtt.client"
     compileSdk = 37
+    providers.gradleProperty("csqtt.buildTools").orNull?.let { buildToolsVersion = it }
 
     defaultConfig {
         applicationId = "csqttr.quic.amurcanov"
@@ -173,8 +174,11 @@ android {
     }
 
     sourceSets {
+        getByName("test").kotlin.directories.add(rootProject.file("Engine/src/test/java").absolutePath)
         getByName("main") {
+            kotlin.directories.add(rootProject.file("Engine/src/main/java").absolutePath)
             jniLibs.directories.add("src/main/jniLibs")
+            assets.directories.add(layout.buildDirectory.dir("generated/mainTheme").get().asFile.absolutePath)
         }
     }
 }
@@ -196,8 +200,7 @@ tasks.configureEach {
 }
 
 dependencies {
-    debugImplementation("com.csqtt.client.flutter_ui:flutter_debug:1.0")
-    releaseImplementation("com.csqtt.client.flutter_ui:flutter_release:1.0")
+    implementation("com.google.zxing:core:3.5.3")
     implementation("androidx.core:core-ktx:1.19.0")
     implementation("androidx.webkit:webkit:1.12.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
@@ -230,3 +233,14 @@ dependencies {
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
 }
+
+val packMainTheme by tasks.registering(Exec::class) {
+    val script = rootProject.file("pack_theme.py")
+    val theme = rootProject.file("MainTheme")
+    val output = layout.buildDirectory.file("generated/mainTheme/main.zip")
+    inputs.file(script)
+    inputs.dir(theme)
+    outputs.file(output)
+    commandLine("python3", script.absolutePath, theme.absolutePath, output.get().asFile.absolutePath)
+}
+tasks.named("preBuild") { dependsOn(packMainTheme) }

@@ -11,6 +11,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -186,6 +187,13 @@ object TunnelManager {
     val logs = mutableStateListOf<LogEntry>()
     val logSnapshots = MutableStateFlow<List<LogEntry>>(emptyList())
     val unreadErrorCount = MutableStateFlow(0)
+    private val pendingServerNotice = MutableStateFlow<String?>(null)
+    val serverNotice: StateFlow<String?> = pendingServerNotice
+
+    fun dismissServerNotice() {
+        pendingServerNotice.value = null
+    }
+
     val config = MutableStateFlow<String?>(null)
     val stats = MutableStateFlow("Ожидание данных...")
     private val trafficTracker = TunnelTrafficTracker()
@@ -442,6 +450,9 @@ object TunnelManager {
                         }
                     }
                 }
+            }
+            is TunnelEventParser.Event.ServerNotice -> {
+                pendingServerNotice.value = event.text
             }
             is TunnelEventParser.Event.Routing -> {
                 val routingJsonStr = event.routing.trim()
@@ -1183,9 +1194,9 @@ object TunnelManager {
         pb.redirectErrorStream(true)
         pb.environment()["LD_LIBRARY_PATH"] = context.applicationInfo.nativeLibraryDir
         pb.environment()["TMPDIR"] = context.cacheDir.absolutePath
-        runCatching { PanelPeerSettings(context).prepareDirectory() }.getOrNull()?.let { directory ->
-            pb.environment()["CSQTT_P2P_DIRECTORY"] = directory.absolutePath
-        }
+        // A tunnel must never enroll the device through an APK-embedded rendezvous grant.
+        // Panel relay routes are managed separately and require explicit local pairing.
+        pb.environment().remove("CSQTT_P2P_DIRECTORY")
         DomainTemplates.file(context)?.let { pb.environment()["CSQTT_TEMPLATE_DOMAINS_FILE"] = it.absolutePath }
         pb.environment()[CsqttConstants.Tunnel.PROCESS_ENV_EVENTS] = "1"
         pb.environment()["RAYON_NUM_THREADS"] = "2"

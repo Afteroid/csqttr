@@ -214,6 +214,8 @@ impl<'de> serde::Deserialize<'de> for LocalProxyState {
 #[serde(default)]
 pub struct Database {
     pub main_password: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub broadcast_notice: String,
     pub dns: String,
     #[serde(default)]
     pub dns_provider: String,
@@ -1048,6 +1050,7 @@ fn write_database_snapshot(connection: &mut Connection, db: &Database) -> Result
         ("vk_access_token", db.vk_access_token.as_str()),
         ("vk_hashes", db.vk_hashes.as_str()),
         ("main_routing_rule_id", db.main_routing_rule_id.as_str()),
+        ("broadcast_notice", db.broadcast_notice.as_str()),
     ] {
         transaction
             .execute(
@@ -1325,6 +1328,7 @@ fn read_database_snapshot(config_dir: &Path) -> Result<Database> {
                 "vk_access_token" => db.vk_access_token = value,
                 "vk_hashes" => db.vk_hashes = value,
                 "main_routing_rule_id" => db.main_routing_rule_id = value,
+                "broadcast_notice" => db.broadcast_notice = value,
                 "main_workers" => {
                     db.main_workers = value
                         .parse::<u32>()
@@ -1869,6 +1873,25 @@ mod tests {
 
         assert_eq!(restored.dns, database.dns);
         assert_eq!(restored.dns_provider, database.dns_provider);
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn broadcast_notice_survives_restart_and_can_be_cleared() {
+        let directory = std::env::temp_dir().join(format!(
+            "csqtt-notice-test-{}",
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        let mut database = Database {
+            broadcast_notice: "Плановые работы\nСегодня в 23:00".to_owned(),
+            ..Database::default()
+        };
+        save_database(&directory, &database).unwrap();
+        assert_eq!(load_database(&directory).unwrap().broadcast_notice, database.broadcast_notice);
+
+        database.broadcast_notice.clear();
+        save_database(&directory, &database).unwrap();
+        assert!(load_database(&directory).unwrap().broadcast_notice.is_empty());
         let _ = std::fs::remove_dir_all(directory);
     }
 

@@ -977,6 +977,7 @@ async fn cancelled_before_first_control_send_never_creates_allocation() {
         terminal_present: AtomicBool::new(false),
         control_sent: AtomicBool::new(false),
         channel: AtomicU16::new(0),
+        ice_opening: AtomicBool::new(false),
         queue_full_drops: AtomicU64::new(0),
         outbound_queue_full_drops: AtomicU64::new(0),
         pool_deficit_drops: AtomicU64::new(0),
@@ -1598,6 +1599,7 @@ async fn windows_client_reaches_wsl_server_through_a_real_turn_channel_and_dispa
     let (ready_tx, ready_rx) = oneshot::channel();
     let session = tokio::spawn(run_session(
         SessionConfig {
+            dion_ice: false,
             id: 1,
             peer,
             turn_host: None,
@@ -1774,6 +1776,7 @@ async fn windows_client_reaches_wsl_server_over_dtls_srtp() {
     let (ready_tx, ready_rx) = oneshot::channel();
     let session = tokio::spawn(run_session(
         SessionConfig {
+            dion_ice: false,
             id: index + 1,
             peer,
             turn_host: None,
@@ -1954,6 +1957,7 @@ async fn getconf_timeout_recovers_without_terminating_the_tunnel() {
     ));
     let first_session = tokio::spawn(run_session(
         SessionConfig {
+            dion_ice: false,
             id: 1,
             peer,
             turn_host: None,
@@ -2029,6 +2033,7 @@ async fn getconf_timeout_recovers_without_terminating_the_tunnel() {
     let (ready_tx, ready_rx) = oneshot::channel();
     let recovered_session = tokio::spawn(run_session(
         SessionConfig {
+            dion_ice: false,
             id: 1,
             peer,
             turn_host: None,
@@ -2144,6 +2149,7 @@ async fn running_client_receives_hot_dns_configuration_without_reconnect() {
     let (ready_tx, ready_rx) = oneshot::channel();
     let session = tokio::spawn(run_session(
         SessionConfig {
+            dion_ice: false,
             id: 1,
             peer,
             turn_host: None,
@@ -2339,6 +2345,7 @@ async fn nine_windows_workers_register_with_a_wsl_server_without_missing_or_dupl
         let get_config = id == 1;
         sessions.push(tokio::spawn(run_session(
             SessionConfig {
+                dion_ice: false,
                 id,
                 peer,
                 turn_host: None,
@@ -2797,6 +2804,7 @@ async fn linux_workers_hold_per_stream_rate_through_server_dataplane() {
         let get_config = id == 1;
         sessions.push(tokio::spawn(run_session(
             SessionConfig {
+                dion_ice: false,
                 id,
                 peer,
                 turn_host: None,
@@ -3049,6 +3057,7 @@ async fn assert_fatal_auth_case(wrap_pwd: &str, session_pwd: &str, expected_need
 
     let session = tokio::spawn(run_session(
         SessionConfig {
+            dion_ice: false,
             id: 1,
             peer,
             turn_host: None,
@@ -3201,6 +3210,7 @@ async fn streams_partial_death_keeps_tunnel_and_dataplane_alive() {
         let get_config = id == 1;
         sessions.push(tokio::spawn(run_session(
             SessionConfig {
+                dion_ice: false,
                 id,
                 peer,
                 turn_host: None,
