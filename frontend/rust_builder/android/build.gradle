@@ -1,0 +1,40 @@
+group "com.focsq.rust_lib_frontend"
+version "1.0-SNAPSHOT"
+
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath "com.android.tools.build:gradle:8.7.3"
+    }
+}
+
+rootProject.allprojects {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+apply plugin: "com.android.library"
+
+android {
+    if (project.android.hasProperty("namespace")) {
+        namespace "com.focsq.rust_lib_frontend"
+    }
+
+    compileSdk 35
+
+    defaultConfig {
+        minSdk 26
+    }
+}
+
+apply from: "../cargokit/gradle/plugin.gradle"
+
+cargokit {
+    manifestDir = "../../rust"
+    libname = "rust_lib_frontend"
+}

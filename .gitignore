@@ -1,43 +1,115 @@
-.gradle/
-.kotlin/
-**/build/
-**/target/
-local.properties
-*.apk
-*.aab
-*.jks
-*.keystore
-*.p12
-Frontend/app/src/main/jniLibs/
-Frontend/app/src/main/assets/csqtt-linux-*
-.local/
+# Operating System Files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+desktop.ini
+
+# JetBrains (Android Studio, IntelliJ IDEA, etc.)
 .idea/
-auto-deploy/
-scripts/.env
-build/
-Backend/rust-server/target/
-scratch/
-assets-files/
-docs/
-Backend/rust-server/dist/
+*.iml
+*.iws
+*.ipr
+out/
 
-/Output/
-__pycache__/
+# Visual Studio Code
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+*.code-workspace
 
-# Generated builds and local tool caches
-Output/
+# Visual Studio
+.vs/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+
+# Miscellaneous Editors
+*.swp
+*.swo
+*~
+.history
+.atom/
+
+# Flutter / Dart
 .dart_tool/
+.flutter-plugins
 .flutter-plugins-dependencies
-.cxx/
-.externalNativeBuild/
-.gradle-user-home/
-.pytest_cache/
-.venv/
+.packages
+.pub-cache/
+.pub/
+build/
+**/build/
+coverage/
+**/doc/api/
+migrate_working_dir/
 
-# Local credentials and machine-specific settings
+# Symbolication & Obfuscation
+app.*.symbols
+app.*.map.json
+
+# Windows Native Build Artifacts
+windows/flutter/ephemeral/
+**/windows/flutter/ephemeral/
+
+# Linux Native Build Artifacts
+linux/flutter/ephemeral/
+**/linux/flutter/ephemeral/
+*.exe
+*.pdb
+*.obj
+*.lib
+*.exp
+*.ilk
+x64/
+x86/
+ARM64/
+Debug/
+Release/
+
+# [FOCSQ] Vendored-плагины — их прекомпилированные библиотеки являются
+# исходниками: без windows/libs/x64/WebView2Loader.dll(.lib) линковка
+# Windows-бандла падает (LNK1181). Паттерны выше — для build-артефактов
+# (build/x64/, target/...), эти файлы неотделимы от кода плагина.
+!frontend/vendor/**
+
+# Rust / Cargo / Flutter Rust Bridge
+**/target/
+**/*.rs.bk
+*.cargo-ok
+
+# Logs, Environment & Secrets
+*.log
 .env
 .env.*
 !.env.example
-!.env.sample
-!.env.template
-/Frontend/app/src/main/assets/panel_rendezvous.json
+
+# [FOCSQ] Локальные перф-замеры (не для репозитория)
+frontend/lib/perf_probe.dart
+
+# Local Build Tools & Scripts
+make.cmd
+**/make.cmd
+tools/
+docs/
+
+# Python bytecode (dev/mock-subscription)
+__pycache__/
+*.pyc
+
+# Additional centralized ignores
+frontend/rust_builder/pubspec.lock
+*.[Cc]ache
+!*.[Cc]ache/
+dist/
+.agents/
+.entire/
+.pre-commit-config.yaml
+gpu.csv
+.forgejo/workflows/
