@@ -194,8 +194,9 @@ class InstalledAppsCache extends ChangeNotifier {
   }
 
   Future<List<InstalledAppInfo>> refresh({String? knownSignature}) {
-    if (!Platform.isAndroid)
+    if (!Platform.isAndroid) {
       return Future<List<InstalledAppInfo>>.value(const []);
+    }
     final active = _refreshFuture;
     if (active != null) return active;
 

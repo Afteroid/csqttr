@@ -299,7 +299,6 @@ class _MobileEditProfileDialogState extends State<_MobileEditProfileDialog> {
         title: S.mobDeleteProfileConfirmTitle,
         subtitle: S.mobDeleteProfileConfirmBody(profileNodeName(p)),
         icon: Icons.delete_rounded,
-        child: const SizedBox.shrink(),
         actions: Row(
           children: [
             Expanded(
@@ -321,6 +320,7 @@ class _MobileEditProfileDialogState extends State<_MobileEditProfileDialog> {
             ),
           ],
         ),
+        child: const SizedBox.shrink(),
       ),
     );
     if (confirmed != true || !mounted) return;
@@ -358,6 +358,44 @@ class _MobileEditProfileDialogState extends State<_MobileEditProfileDialog> {
       headerTrailing: _isNew
           ? null
           : V2CircleIconButton(icon: Icons.copy_rounded, onPressed: _copyLink),
+      actions: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: V2PillButton(
+                  text: S.cancelButton,
+                  style: V2PillStyle.outline,
+                  height: 50,
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
+              ),
+              const SizedBox(width: V2Spacing.sm),
+              Expanded(
+                child: V2PillButton(
+                  text: S.save,
+                  style: V2PillStyle.contrast,
+                  loading: _saving,
+                  height: 50,
+                  onPressed: _save,
+                ),
+              ),
+            ],
+          ),
+          if (!_isNew) ...[
+            const SizedBox(height: V2Spacing.xs),
+            V2PillButton(
+              text: S.mobDeleteProfile,
+              icon: Icons.delete_rounded,
+              style: V2PillStyle.danger,
+              height: 50,
+              onPressed: _delete,
+            ),
+          ],
+        ],
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -445,44 +483,6 @@ class _MobileEditProfileDialogState extends State<_MobileEditProfileDialog> {
               body: S.mobPowerInfoBody,
             ),
           ),
-        ],
-      ),
-      actions: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: V2PillButton(
-                  text: S.cancelButton,
-                  style: V2PillStyle.outline,
-                  height: 50,
-                  onPressed: () => Navigator.of(context).pop(),
-                ),
-              ),
-              const SizedBox(width: V2Spacing.sm),
-              Expanded(
-                child: V2PillButton(
-                  text: S.save,
-                  style: V2PillStyle.contrast,
-                  loading: _saving,
-                  height: 50,
-                  onPressed: _save,
-                ),
-              ),
-            ],
-          ),
-          if (!_isNew) ...[
-            const SizedBox(height: V2Spacing.xs),
-            V2PillButton(
-              text: S.mobDeleteProfile,
-              icon: Icons.delete_rounded,
-              style: V2PillStyle.danger,
-              height: 50,
-              onPressed: _delete,
-            ),
-          ],
         ],
       ),
     );
@@ -588,6 +588,29 @@ class _MobileSubscriptionImportDialogState
     return V2DialogContainer(
       title: S.subscriptionImportTitle,
       subtitle: S.subscriptionImportHint,
+      actions: Row(
+        children: [
+          Expanded(
+            child: V2PillButton(
+              text: S.cancelButton,
+              style: V2PillStyle.outline,
+              enabled: !_loading,
+              height: 50,
+              onPressed: () => Navigator.of(context).pop(),
+            ),
+          ),
+          const SizedBox(width: V2Spacing.sm),
+          Expanded(
+            child: V2PillButton(
+              text: S.importButton,
+              style: V2PillStyle.contrast,
+              loading: _loading,
+              height: 50,
+              onPressed: _import,
+            ),
+          ),
+        ],
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -627,29 +650,6 @@ class _MobileSubscriptionImportDialogState
               ),
             ),
           ],
-        ],
-      ),
-      actions: Row(
-        children: [
-          Expanded(
-            child: V2PillButton(
-              text: S.cancelButton,
-              style: V2PillStyle.outline,
-              enabled: !_loading,
-              height: 50,
-              onPressed: () => Navigator.of(context).pop(),
-            ),
-          ),
-          const SizedBox(width: V2Spacing.sm),
-          Expanded(
-            child: V2PillButton(
-              text: S.importButton,
-              style: V2PillStyle.contrast,
-              loading: _loading,
-              height: 50,
-              onPressed: _import,
-            ),
-          ),
         ],
       ),
     );

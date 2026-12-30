@@ -92,7 +92,6 @@ class _MobileProfilePickerMenuState extends State<MobileProfilePickerMenu> {
         title: S.subscriptionDeleteTitle,
         subtitle: S.subscriptionDeleteConfirm(group.title),
         icon: Icons.delete_rounded,
-        child: const SizedBox.shrink(),
         actions: Row(
           children: [
             Expanded(
@@ -114,6 +113,7 @@ class _MobileProfilePickerMenuState extends State<MobileProfilePickerMenu> {
             ),
           ],
         ),
+        child: const SizedBox.shrink(),
       ),
     );
     if (confirmed != true || !mounted) return;
@@ -634,7 +634,6 @@ class _MobileSubscriptionDetailsDialogState
         title: S.subscriptionDeleteTitle,
         subtitle: S.subscriptionDeleteBody(widget.group.profiles.length),
         icon: Icons.delete_rounded,
-        child: const SizedBox.shrink(),
         actions: Row(
           children: [
             Expanded(
@@ -656,6 +655,7 @@ class _MobileSubscriptionDetailsDialogState
             ),
           ],
         ),
+        child: const SizedBox.shrink(),
       ),
     );
     if (confirmed != true || !mounted) return;
@@ -691,56 +691,6 @@ class _MobileSubscriptionDetailsDialogState
     return V2DialogContainer(
       title: S.subscriptionDetailsTitle,
       subtitle: S.subscriptionSettings,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          V2TextField(
-            controller: _nameCtrl,
-            hint: S.subscriptionNameLabel,
-            enabled: !_busy,
-          ),
-          const SizedBox(height: V2Spacing.md),
-          V2TextField(
-            controller: _urlCtrl,
-            hint: 'https://example.com/sub',
-            enabled: !_busy && widget.group.subscriptionUrl != null,
-            trailing: V2SquareIconButton(
-              icon: _copied ? Icons.check_rounded : Icons.copy_rounded,
-              size: 38,
-              iconSize: 18,
-              backgroundColor: Colors.transparent,
-              iconColor: c.textPrimary,
-              onPressed: () async {
-                await Clipboard.setData(
-                  ClipboardData(text: _urlCtrl.text.trim()),
-                );
-                if (!mounted) return;
-                setState(() => _copied = true);
-                showMobileToast(context, S.copied);
-              },
-            ),
-          ),
-          const SizedBox(height: V2Spacing.md),
-          V2DropdownSetting(
-            title: S.autoUpdateSection,
-            value: '$_intervalMinutes',
-            options: _intervals.map((e) => '$e').toList(),
-            optionLabel: (v) =>
-                S.subscriptionIntervalLabel(int.tryParse(v) ?? 0),
-            enabled: !_busy && widget.group.subscriptionUrl != null,
-            onSelected: (v) {
-              setState(() => _intervalMinutes = int.tryParse(v) ?? 0);
-            },
-          ),
-          const SizedBox(height: V2Spacing.sm),
-          Text(
-            '${S.serversCount(widget.group.profiles.length)} • '
-            '${S.updatedAt(_formatUpdated(_lastUpdated))}',
-            style: TextStyle(color: c.textSecondary, fontSize: 12),
-          ),
-        ],
-      ),
       actions: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -777,6 +727,56 @@ class _MobileSubscriptionDetailsDialogState
             loading: _busy,
             height: 50,
             onPressed: _save,
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          V2TextField(
+            controller: _nameCtrl,
+            hint: S.subscriptionNameLabel,
+            enabled: !_busy,
+          ),
+          const SizedBox(height: V2Spacing.md),
+          V2TextField(
+            controller: _urlCtrl,
+            hint: 'https://example.com/sub',
+            enabled: !_busy && widget.group.subscriptionUrl != null,
+            trailing: V2SquareIconButton(
+              icon: _copied ? Icons.check_rounded : Icons.copy_rounded,
+              size: 38,
+              iconSize: 18,
+              backgroundColor: Colors.transparent,
+              iconColor: c.textPrimary,
+              onPressed: () async {
+                await Clipboard.setData(
+                  ClipboardData(text: _urlCtrl.text.trim()),
+                );
+                if (!context.mounted) return;
+                setState(() => _copied = true);
+                showMobileToast(context, S.copied);
+              },
+            ),
+          ),
+          const SizedBox(height: V2Spacing.md),
+          V2DropdownSetting(
+            title: S.autoUpdateSection,
+            value: '$_intervalMinutes',
+            options: _intervals.map((e) => '$e').toList(),
+            optionLabel: (v) =>
+                S.subscriptionIntervalLabel(int.tryParse(v) ?? 0),
+            enabled: !_busy && widget.group.subscriptionUrl != null,
+            onSelected: (v) {
+              setState(() => _intervalMinutes = int.tryParse(v) ?? 0);
+            },
+          ),
+          const SizedBox(height: V2Spacing.sm),
+          Text(
+            '${S.serversCount(widget.group.profiles.length)} • '
+            '${S.updatedAt(_formatUpdated(_lastUpdated))}',
+            style: TextStyle(color: c.textSecondary, fontSize: 12),
           ),
         ],
       ),

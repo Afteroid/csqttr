@@ -36,15 +36,15 @@ Future<void> showMobileTextInfoDialog(
       final c = V2ThemeScope.of(ctx);
       return V2DialogContainer(
         title: title,
-        child: Text(
-          body,
-          style: TextStyle(color: c.textSecondary, fontSize: 13, height: 1.45),
-        ),
         actions: V2PillButton(
           text: S.mobGotIt,
           style: V2PillStyle.contrast,
           height: 50,
           onPressed: () => Navigator.of(ctx).pop(),
+        ),
+        child: Text(
+          body,
+          style: TextStyle(color: c.textSecondary, fontSize: 13, height: 1.45),
         ),
       );
     },
@@ -443,6 +443,27 @@ class _MobileHashesDialogState extends State<_MobileHashesDialog> {
       title: S.mobManualHashes,
       subtitle: S.mobManualHashesHint,
       icon: Icons.phone_rounded,
+      actions: Row(
+        children: [
+          Expanded(
+            child: V2PillButton(
+              text: S.cancelButton,
+              style: V2PillStyle.outline,
+              height: 50,
+              onPressed: () => Navigator.of(context).pop(),
+            ),
+          ),
+          const SizedBox(width: V2Spacing.sm),
+          Expanded(
+            child: V2PillButton(
+              text: S.save,
+              style: V2PillStyle.contrast,
+              height: 50,
+              onPressed: _save,
+            ),
+          ),
+        ],
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -474,27 +495,6 @@ class _MobileHashesDialogState extends State<_MobileHashesDialog> {
           ],
         ],
       ),
-      actions: Row(
-        children: [
-          Expanded(
-            child: V2PillButton(
-              text: S.cancelButton,
-              style: V2PillStyle.outline,
-              height: 50,
-              onPressed: () => Navigator.of(context).pop(),
-            ),
-          ),
-          const SizedBox(width: V2Spacing.sm),
-          Expanded(
-            child: V2PillButton(
-              text: S.save,
-              style: V2PillStyle.contrast,
-              height: 50,
-              onPressed: _save,
-            ),
-          ),
-        ],
-      ),
     );
   }
 }
@@ -506,7 +506,6 @@ Future<bool> showMobileVkLogoutDialog(BuildContext context) async {
       title: S.mobVkLogout,
       subtitle: S.mobVkLogoutConfirm,
       icon: Icons.logout_rounded,
-      child: const SizedBox.shrink(),
       actions: Row(
         children: [
           Expanded(
@@ -531,6 +530,7 @@ Future<bool> showMobileVkLogoutDialog(BuildContext context) async {
           ),
         ],
       ),
+      child: const SizedBox.shrink(),
     ),
   );
   return confirmed == true;
@@ -622,6 +622,13 @@ class _MobileVkAccountsDialogState extends State<_MobileVkAccountsDialog> {
     return V2DialogContainer(
       title: S.mobVkAccountsTitle,
       icon: Icons.people_outline_rounded,
+      actions: V2PillButton(
+        text: S.mobVkAddAccount,
+        style: V2PillStyle.contrast,
+        loading: _busy,
+        height: 48,
+        onPressed: _addAccount,
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -695,13 +702,6 @@ class _MobileVkAccountsDialogState extends State<_MobileVkAccountsDialog> {
               const SizedBox(height: 8),
             ],
         ],
-      ),
-      actions: V2PillButton(
-        text: S.mobVkAddAccount,
-        style: V2PillStyle.contrast,
-        loading: _busy,
-        height: 48,
-        onPressed: _addAccount,
       ),
     );
   }
@@ -806,6 +806,30 @@ class _MobileTurnSubnetsDialogState extends State<_MobileTurnSubnetsDialog> {
     return V2DialogContainer(
       title: S.mobTurnSubnetsTitle,
       icon: Icons.dns_rounded,
+      actions: Row(
+        children: [
+          Expanded(
+            child: V2PillButton(
+              text: _isPinging
+                  ? S.mobTurnSubnetsPinging
+                  : S.mobTurnSubnetsCheckPing,
+              style: V2PillStyle.outline,
+              enabled: !_isPinging,
+              height: 48,
+              onPressed: _startPing,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: V2PillButton(
+              text: S.save,
+              style: V2PillStyle.contrast,
+              height: 48,
+              onPressed: _save,
+            ),
+          ),
+        ],
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -929,30 +953,6 @@ class _MobileTurnSubnetsDialogState extends State<_MobileTurnSubnetsDialog> {
           ),
         ],
       ),
-      actions: Row(
-        children: [
-          Expanded(
-            child: V2PillButton(
-              text: _isPinging
-                  ? S.mobTurnSubnetsPinging
-                  : S.mobTurnSubnetsCheckPing,
-              style: V2PillStyle.outline,
-              enabled: !_isPinging,
-              height: 48,
-              onPressed: _startPing,
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: V2PillButton(
-              text: S.save,
-              style: V2PillStyle.contrast,
-              height: 48,
-              onPressed: _save,
-            ),
-          ),
-        ],
-      ),
     );
   }
 }
@@ -1033,6 +1033,12 @@ class _MobileWifiNetworksDialogState extends State<_MobileWifiNetworksDialog> {
     return V2DialogContainer(
       title: S.mobWifiNetworksDialogTitle,
       subtitle: S.mobWifiNetworksDialogSub,
+      actions: V2PillButton(
+        text: S.mobDoneAction,
+        style: V2PillStyle.contrast,
+        height: 50,
+        onPressed: () => Navigator.of(context).pop(),
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1170,12 +1176,6 @@ class _MobileWifiNetworksDialogState extends State<_MobileWifiNetworksDialog> {
             },
           ),
         ],
-      ),
-      actions: V2PillButton(
-        text: S.mobDoneAction,
-        style: V2PillStyle.contrast,
-        height: 50,
-        onPressed: () => Navigator.of(context).pop(),
       ),
     );
   }
@@ -1316,24 +1316,31 @@ class _MobileImportExportDialogState extends State<_MobileImportExportDialog> {
         }
         if (_includeRouting && decoded['routing'] is Map) {
           final r = decoded['routing'] as Map;
-          if (r['zDomainRouting'] is bool)
+          if (r['zDomainRouting'] is bool) {
             s.zDomainRouting = r['zDomainRouting'];
-          if (r['zExcludeRuZones'] is bool)
+          }
+          if (r['zExcludeRuZones'] is bool) {
             s.zExcludeRuZones = r['zExcludeRuZones'];
-          if (r['zTemplateDomains'] is bool)
+          }
+          if (r['zTemplateDomains'] is bool) {
             s.zTemplateDomains = r['zTemplateDomains'];
-          if (r['zDomainWhitelist'] is bool)
+          }
+          if (r['zDomainWhitelist'] is bool) {
             s.zDomainWhitelist = r['zDomainWhitelist'];
-          if (r['zDirectDomains'] is String)
+          }
+          if (r['zDirectDomains'] is String) {
             s.zDirectDomains = r['zDirectDomains'];
+          }
           if (r['zIpRouting'] is bool) s.zIpRouting = r['zIpRouting'];
           if (r['zIpWhitelist'] is bool) s.zIpWhitelist = r['zIpWhitelist'];
           if (r['zDirectIps'] is String) s.zDirectIps = r['zDirectIps'];
           if (r['zAppWhitelist'] is bool) s.zAppWhitelist = r['zAppWhitelist'];
-          if (r['zExcludedApps'] is String)
+          if (r['zExcludedApps'] is String) {
             s.zExcludedApps = r['zExcludedApps'];
-          if (r['zWhitelistApps'] is String)
+          }
+          if (r['zWhitelistApps'] is String) {
             s.zWhitelistApps = r['zWhitelistApps'];
+          }
         }
         if (_includeSettings && decoded['settings'] is Map) {
           final st = decoded['settings'] as Map;
@@ -1343,19 +1350,25 @@ class _MobileImportExportDialogState extends State<_MobileImportExportDialog> {
           if (st['fingerprint'] is String) s.fingerprint = st['fingerprint'];
           if (st['extraThreads'] is bool) s.extraThreads = st['extraThreads'];
           if (st['zzProvider'] is String) s.zzProvider = st['zzProvider'];
-          if (st['zzTurnTransport'] is String)
+          if (st['zzTurnTransport'] is String) {
             s.zzTurnTransport = st['zzTurnTransport'];
-          if (st['zzGoobyEnabled'] is bool)
+          }
+          if (st['zzGoobyEnabled'] is bool) {
             s.zzGoobyEnabled = st['zzGoobyEnabled'];
-          if (st['zzGoobyStrategy'] is String)
+          }
+          if (st['zzGoobyStrategy'] is String) {
             s.zzGoobyStrategy = st['zzGoobyStrategy'];
-          if (st['zzTurnSubnetId'] is String)
+          }
+          if (st['zzTurnSubnetId'] is String) {
             s.zzTurnSubnetId = st['zzTurnSubnetId'];
-          if (st['zzTurnSubnetIpLimit'] is String)
+          }
+          if (st['zzTurnSubnetIpLimit'] is String) {
             s.zzTurnSubnetIpLimit = st['zzTurnSubnetIpLimit'];
+          }
           if (st['zzVpnDns'] is String) s.zzVpnDns = st['zzVpnDns'];
-          if (st['zzBatterySaver'] is bool)
+          if (st['zzBatterySaver'] is bool) {
             s.zzBatterySaver = st['zzBatterySaver'];
+          }
         }
         return s;
       });
@@ -1376,6 +1389,24 @@ class _MobileImportExportDialogState extends State<_MobileImportExportDialog> {
       title: S.mobImportExportTitle,
       subtitle: S.mobImportExportSub,
       icon: Icons.swap_horiz_rounded,
+      actions: _exportTab
+          ? V2PillButton(
+              text: S.mobCopyToClipboard,
+              icon: Icons.content_copy_rounded,
+              style: V2PillStyle.contrast,
+              enabled: any && !_busy,
+              height: 50,
+              onPressed: _copyExport,
+            )
+          : V2PillButton(
+              text: S.mobImportFromClipboard,
+              icon: Icons.content_paste_rounded,
+              style: V2PillStyle.contrast,
+              enabled: any && !_busy,
+              loading: _busy,
+              height: 50,
+              onPressed: _importFromClipboard,
+            ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1428,24 +1459,6 @@ class _MobileImportExportDialogState extends State<_MobileImportExportDialog> {
           ),
         ],
       ),
-      actions: _exportTab
-          ? V2PillButton(
-              text: S.mobCopyToClipboard,
-              icon: Icons.content_copy_rounded,
-              style: V2PillStyle.contrast,
-              enabled: any && !_busy,
-              height: 50,
-              onPressed: _copyExport,
-            )
-          : V2PillButton(
-              text: S.mobImportFromClipboard,
-              icon: Icons.content_paste_rounded,
-              style: V2PillStyle.contrast,
-              enabled: any && !_busy,
-              loading: _busy,
-              height: 50,
-              onPressed: _importFromClipboard,
-            ),
     );
   }
 }
@@ -1554,6 +1567,12 @@ class _MobileResourcesDialogState extends State<_MobileResourcesDialog> {
     return V2DialogContainer(
       title: S.mobResourcesTitle,
       icon: Icons.speed_rounded,
+      actions: V2PillButton(
+        text: S.mobClose,
+        style: V2PillStyle.contrast,
+        height: 48,
+        onPressed: () => Navigator.of(context).pop(),
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1639,12 +1658,6 @@ class _MobileResourcesDialogState extends State<_MobileResourcesDialog> {
           ],
         ],
       ),
-      actions: V2PillButton(
-        text: S.mobClose,
-        style: V2PillStyle.contrast,
-        height: 48,
-        onPressed: () => Navigator.of(context).pop(),
-      ),
     );
   }
 }
@@ -1700,6 +1713,28 @@ class _MobileCustomDnsDialogState extends State<_MobileCustomDnsDialog> {
     return V2DialogContainer(
       title: S.mobVpnDnsCustomTitle,
       subtitle: S.mobVpnDnsCustomSub,
+      actions: Row(
+        children: [
+          Expanded(
+            child: V2PillButton(
+              text: S.cancelButton,
+              style: V2PillStyle.outline,
+              height: 48,
+              onPressed: () => Navigator.of(context).pop(),
+            ),
+          ),
+          const SizedBox(width: V2Spacing.sm),
+          Expanded(
+            child: V2PillButton(
+              text: S.save,
+              icon: Icons.check_rounded,
+              style: V2PillStyle.contrast,
+              height: 48,
+              onPressed: _submit,
+            ),
+          ),
+        ],
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1727,28 +1762,6 @@ class _MobileCustomDnsDialogState extends State<_MobileCustomDnsDialog> {
               ),
             ),
           ],
-        ],
-      ),
-      actions: Row(
-        children: [
-          Expanded(
-            child: V2PillButton(
-              text: S.cancelButton,
-              style: V2PillStyle.outline,
-              height: 48,
-              onPressed: () => Navigator.of(context).pop(),
-            ),
-          ),
-          const SizedBox(width: V2Spacing.sm),
-          Expanded(
-            child: V2PillButton(
-              text: S.save,
-              icon: Icons.check_rounded,
-              style: V2PillStyle.contrast,
-              height: 48,
-              onPressed: _submit,
-            ),
-          ),
         ],
       ),
     );

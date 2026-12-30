@@ -428,6 +428,12 @@ class _MobileAppsRoutingDialogState extends State<_MobileAppsRoutingDialog> {
       title: S.mobRoutingAppsTitle,
       scrollable: false,
       maxHeightFraction: 0.86,
+      actions: V2PillButton(
+        text: S.mobDoneAction,
+        style: V2PillStyle.contrast,
+        height: 48,
+        onPressed: _save,
+      ),
       child: LayoutBuilder(
         builder: (context, constraints) {
           if (constraints.maxHeight < 330) {
@@ -451,12 +457,6 @@ class _MobileAppsRoutingDialogState extends State<_MobileAppsRoutingDialog> {
             ],
           );
         },
-      ),
-      actions: V2PillButton(
-        text: S.mobDoneAction,
-        style: V2PillStyle.contrast,
-        height: 48,
-        onPressed: _save,
       ),
     );
   }
@@ -617,30 +617,6 @@ class _MobileDomainsRoutingDialogState
       title: S.mobRoutingDomainsTitle,
       scrollable: false,
       maxHeightFraction: 0.78,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          if (constraints.maxHeight < 280) {
-            return SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  ...pinnedTop,
-                  SizedBox(height: 160, child: editor),
-                ],
-              ),
-            );
-          }
-          return Column(
-            mainAxisSize: MainAxisSize.max,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ...pinnedTop,
-              Expanded(child: editor),
-            ],
-          );
-        },
-      ),
       actions: Row(
         children: [
           Expanded(
@@ -679,6 +655,30 @@ class _MobileDomainsRoutingDialogState
             onPressed: _save,
           ),
         ],
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxHeight < 280) {
+            return SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ...pinnedTop,
+                  SizedBox(height: 160, child: editor),
+                ],
+              ),
+            );
+          }
+          return Column(
+            mainAxisSize: MainAxisSize.max,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ...pinnedTop,
+              Expanded(child: editor),
+            ],
+          );
+        },
       ),
     );
   }
@@ -815,30 +815,6 @@ class _MobileIpsRoutingDialogState extends State<_MobileIpsRoutingDialog> {
       title: S.mobRoutingIpsTitle,
       scrollable: false,
       maxHeightFraction: 0.72,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          if (constraints.maxHeight < 210) {
-            return SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  ...pinnedTop,
-                  SizedBox(height: 150, child: editor),
-                ],
-              ),
-            );
-          }
-          return Column(
-            mainAxisSize: MainAxisSize.max,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ...pinnedTop,
-              Expanded(child: editor),
-            ],
-          );
-        },
-      ),
       actions: Row(
         children: [
           Expanded(
@@ -869,6 +845,30 @@ class _MobileIpsRoutingDialogState extends State<_MobileIpsRoutingDialog> {
             onPressed: _save,
           ),
         ],
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxHeight < 210) {
+            return SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ...pinnedTop,
+                  SizedBox(height: 150, child: editor),
+                ],
+              ),
+            );
+          }
+          return Column(
+            mainAxisSize: MainAxisSize.max,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ...pinnedTop,
+              Expanded(child: editor),
+            ],
+          );
+        },
       ),
     );
   }
@@ -1080,31 +1080,6 @@ class _MobileRulesTransferDialogState
       title: S.mobRoutingTransferTitle,
       subtitle: S.mobRoutingImportExportSub,
       icon: Icons.swap_horiz_rounded,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _TransferCheckRow(
-            title: S.mobRoutingTransferApps,
-            checked: _apps,
-            onChanged: (v) => setState(() => _apps = v),
-            colors: c,
-          ),
-          const SizedBox(height: V2Spacing.xs),
-          _TransferCheckRow(
-            title: S.mobRoutingTransferDomains,
-            checked: _domains,
-            onChanged: (v) => setState(() => _domains = v),
-            colors: c,
-          ),
-          const SizedBox(height: V2Spacing.xs),
-          _TransferCheckRow(
-            title: S.mobRoutingTransferIps,
-            checked: _ips,
-            onChanged: (v) => setState(() => _ips = v),
-            colors: c,
-          ),
-        ],
-      ),
       actions: Row(
         children: [
           Expanded(
@@ -1128,6 +1103,31 @@ class _MobileRulesTransferDialogState
               fontSize: 13,
               onPressed: _importRules,
             ),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _TransferCheckRow(
+            title: S.mobRoutingTransferApps,
+            checked: _apps,
+            onChanged: (v) => setState(() => _apps = v),
+            colors: c,
+          ),
+          const SizedBox(height: V2Spacing.xs),
+          _TransferCheckRow(
+            title: S.mobRoutingTransferDomains,
+            checked: _domains,
+            onChanged: (v) => setState(() => _domains = v),
+            colors: c,
+          ),
+          const SizedBox(height: V2Spacing.xs),
+          _TransferCheckRow(
+            title: S.mobRoutingTransferIps,
+            checked: _ips,
+            onChanged: (v) => setState(() => _ips = v),
+            colors: c,
           ),
         ],
       ),
