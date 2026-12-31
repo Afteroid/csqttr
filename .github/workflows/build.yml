@@ -11,6 +11,11 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Версия релиза (например, 3.0.0)'
+        required: true
+        type: string
 
 concurrency:
   group: build-mobile-${{ github.ref }}
@@ -24,6 +29,8 @@ jobs:
     name: Android APK — ядро + мобильный клиент
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -67,3 +74,26 @@ jobs:
           name: csqttr-android
           path: frontend/build/app/outputs/flutter-apk/*.apk
           if-no-files-found: error
+
+      - name: Публикация релиза
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          VERSION="${VERSION#v}"
+          if [ -z "$VERSION" ]; then
+            echo "::error::Не задана версия релиза"
+            exit 1
+          fi
+          TAG="v$VERSION"
+          APKS=(frontend/build/app/outputs/flutter-apk/*.apk)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${APKS[@]}" --clobber
+          else
+            gh release create "$TAG" "${APKS[@]}" \
+              --target "$GITHUB_SHA" \
+              --title "csqttr $VERSION" \
+              --notes "Релиз csqttr $VERSION"
+          fi
