@@ -39,7 +39,7 @@ class _MobileRootState extends State<MobileRoot> {
   _MobileOverlay _overlay = _MobileOverlay.none;
   _MobileOverlay _settingsReturnOverlay = _MobileOverlay.none;
   String? _selectedServerId;
-  String _version = 'V 3.0.0';
+  String _version = 'V 3.1.0';
 
   @override
   void initState() {
