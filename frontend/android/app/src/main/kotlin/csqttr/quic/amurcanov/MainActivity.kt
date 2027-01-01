@@ -15,6 +15,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.ViewGroup
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
@@ -44,6 +45,7 @@ class MainActivity : FlutterActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val bgExecutor = Executors.newSingleThreadExecutor()
     private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val maxTurnBridge by lazy { MaxTurnBridge(this) }
 
     private var deepLinkChannel: MethodChannel? = null
     private var initialDeepLink: String? = null
@@ -172,6 +174,7 @@ class MainActivity : FlutterActivity() {
 
                 "stop" -> {
                     WebTurnAccounts.closeDionConference()
+                    maxTurnBridge.stop()
                     val svcIntent = Intent(this, TunVpnService::class.java).apply {
                         action = "STOP"
                     }
@@ -313,13 +316,17 @@ class MainActivity : FlutterActivity() {
                 "login" -> {
                     activityScope.launch {
                         try {
-                            WebTurnLogin.clear(provider)
+                            // Keep MAX's WebView session when changing the
+                            // bound group; explicit sign-out clears it below.
+                            if (provider != "max") WebTurnLogin.clear(provider)
                             val account = WebTurnLogin.open(this@MainActivity, provider)
                             if (account == null) {
                                 result.success(false)
                             } else {
                                 webTurnAccounts.replace(provider, account)
-                                runCatching { webTurnAccounts.enrichProfile(provider, account) }
+                                if (provider != "max") {
+                                    runCatching { webTurnAccounts.enrichProfile(provider, account) }
+                                }
                                 result.success(true)
                             }
                         } catch (e: Throwable) {
@@ -330,6 +337,7 @@ class MainActivity : FlutterActivity() {
                 "removeAccount" -> {
                     activityScope.launch {
                         try {
+                            if (provider == "max") maxTurnBridge.stop()
                             webTurnAccounts.remove(provider)
                             WebTurnLogin.clear(provider)
                             result.success(true)
@@ -342,7 +350,16 @@ class MainActivity : FlutterActivity() {
                     val force = call.argument<Boolean>("force") ?: false
                     activityScope.launch {
                         try {
-                            val filePath = webTurnAccounts.prepare(provider, force)
+                            val filePath = if (provider == "max") {
+                                val host = findViewById<ViewGroup>(android.R.id.content)
+                                    ?: error("Не найдено окно приложения для MAX.")
+                                maxTurnBridge.prepare(
+                                    host,
+                                    force,
+                                )
+                            } else {
+                                webTurnAccounts.prepare(provider, force)
+                            }
                             result.success(filePath)
                         } catch (e: Throwable) {
                             result.error("web_turn_prepare", e.message ?: e.javaClass.simpleName, null)
@@ -954,6 +971,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        maxTurnBridge.stop()
         ServerMediaHost.releaseAll()
         wifiHost?.stopWatching()
         activityScope.cancel()

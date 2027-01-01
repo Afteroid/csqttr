@@ -10,7 +10,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -36,10 +35,41 @@ internal class WebTurnAccounts(context: Context) {
     private val preferences = app.getSharedPreferences("web_turn_accounts", Context.MODE_PRIVATE)
     private val secrets = SecureStringStore(app)
 
-    fun account(provider: String): JSONObject? = secrets.decrypt(preferences.getString(provider, null))
-        ?.let { runCatching { JSONObject(it) }.getOrNull() }
+    fun account(provider: String): JSONObject? {
+        if (provider == "max") {
+            val file = File(app.filesDir, "csqtt/max-binding.json")
+            runCatching { if (file.isFile) JSONObject(file.readText()) else null }
+                .getOrNull()?.let { return it }
+            // Migrate the 3.0 login record into the binding-only JSON file.
+            val legacy = secrets.decrypt(preferences.getString(provider, null))
+                ?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return null
+            val groupId = legacy.optString("group_id")
+            if (!groupId.matches(Regex("-[0-9]{1,19}"))) return null
+            save(provider, legacy)
+            return JSONObject().put("group_id", groupId).put("group_url", "https://web.max.ru/$groupId")
+        }
+        return secrets.decrypt(preferences.getString(provider, null))
+            ?.let { runCatching { JSONObject(it) }.getOrNull() }
+    }
 
     fun save(provider: String, account: JSONObject) {
+        if (provider == "max") {
+            val groupId = account.optString("group_id")
+            check(groupId.matches(Regex("-[0-9]{1,19}"))) { "Некорректная группа MAX." }
+            val binding = JSONObject()
+                .put("group_id", groupId)
+                .put("group_url", "https://web.max.ru/$groupId")
+            val file = File(app.filesDir, "csqtt/max-binding.json")
+            file.parentFile?.mkdirs()
+            val temp = File(file.parentFile, "max-binding.json.tmp")
+            temp.writeText(binding.toString())
+            if (!temp.renameTo(file)) {
+                file.writeText(binding.toString())
+                temp.delete()
+            }
+            preferences.edit().remove(provider).apply()
+            return
+        }
         check(preferences.edit().putString(provider, secrets.encrypt(account.toString())).commit())
     }
 
@@ -69,19 +99,19 @@ internal class WebTurnAccounts(context: Context) {
 
     suspend fun prepare(provider: String, force: Boolean = false): String = lock.withLock {
         withContext(Dispatchers.IO) {
+            check(provider == "dion") { "MAX TURN готовит WebView MAX." }
             val account = checkNotNull(account(provider)) {
                 "Сначала войдите в ${provider.uppercase()} в настройках."
             }
             val file = File(app.filesDir, "csqtt/$provider-turn.json")
             val previous = runCatching { JSONObject(file.readText()) }.getOrNull()
                 ?.optJSONArray("assignments")?.optJSONObject(0)
-            if (!force &&
-                (provider == "max" || dionConference.get() != null) &&
+            if (!force && dionConference.get() != null &&
                 previous?.optLong("expires_at", 0)?.let { it > now() + 60 } == true
             ) {
                 return@withContext file.absolutePath
             }
-            val assignments = if (provider == "max") maxTurn(account) else dionTurn(account)
+            val assignments = dionTurn(account)
             file.parentFile?.mkdirs()
             val atomic = AtomicFile(file)
             val stream = atomic.startWrite()
@@ -98,7 +128,7 @@ internal class WebTurnAccounts(context: Context) {
 
     private fun dionRequest(path: String) = Request.Builder().url(DION_API + path)
         .header("Origin", DION_WEB).header("Referer", "$DION_WEB/")
-        .header("User-Agent", MAX_AGENT).header("Accept", "application/json")
+        .header("User-Agent", DION_AGENT).header("Accept", "application/json")
         .header("X-Request-Id", UUID.randomUUID().toString())
         .header("d-platform", "web").header("d-browser-type", "Chrome")
         .header("d-browser-version", "144.0.0.0").header("d-device-type", "desktop")
@@ -195,90 +225,6 @@ internal class WebTurnAccounts(context: Context) {
         return http.newCall(request.build()).execute().use { readJson(it, "Дион") }
     }
 
-    private suspend fun maxTurn(account: JSONObject): JSONArray {
-        val device = account.getString("device_id")
-        val token = withTimeout(20_000) {
-            exchange(
-                Request.Builder().url("wss://api.oneme.ru/websocket").header("Origin", MAX_WEB)
-                    .header("User-Agent", MAX_AGENT).build(),
-            ) { socket, messages ->
-                var sequence = 0
-                suspend fun command(opcode: Int, body: JSONObject): JSONObject {
-                    val seq = ++sequence
-                    check(socket.send(MaxWire.encode(seq, opcode, body).toByteString()))
-                    repeat(64) {
-                        val response = MaxWire.response(messages.receive().toByteArray(), seq, opcode)
-                        if (response != null) return response
-                    }
-                    error("MAX не ответил на запрос.")
-                }
-                command(
-                    6,
-                    JSONObject().put("deviceId", device).put("clientSessionId", System.currentTimeMillis())
-                        .put(
-                            "userAgent",
-                            JSONObject().put("deviceType", "WEB").put("pushDeviceType", "WEBPUSH")
-                                .put("locale", "ru").put("deviceLocale", "ru").put("osVersion", "Windows")
-                                .put("deviceName", "Chrome").put("headerUserAgent", MAX_AGENT).put("isPwa", false)
-                                .put("appVersion", "26.12.1").put("screen", "1080x1920 1.0x").put("timezone", "Europe/Moscow"),
-                        ),
-                )
-                val storedToken = account.getString("token")
-                val reply = command(
-                    19,
-                    JSONObject().put("token", storedToken).put("interactive", true)
-                        .put("chatsCount", 0).put("chatsSync", 0).put("contactsSync", 0)
-                        .put("presenceSync", 0).put("draftsSync", 0),
-                )
-                val renewed = reply.optJSONObject("tokenAttrs")?.optJSONObject("LOGIN")?.optString("token")
-                    ?.takeIf(String::isNotBlank) ?: reply.optString("token")
-                if (renewed.isNotBlank() && renewed != storedToken) save("max", account.put("token", renewed))
-                command(158, JSONObject()).getString("token").also {
-                    check(it.isNotBlank() && it != account.getString("token")) { "MAX не выдал токен звонка." }
-                }
-            }
-        }
-        val sessionData = JSONObject().put("auth_token", token).put("client_type", "SDK_JS")
-            .put("client_version", "1.1").put("device_id", device).put("version", 3)
-        val sessionKey = maxCall("auth.anonymLogin", "session_data" to sessionData.toString()).getString("session_key")
-        fun createConversation(): String {
-            val id = UUID.randomUUID().toString()
-            val payload = JSONObject().put("chat_id", account.getString("group_id")).put("is_video", false)
-            return try {
-                val started = maxCall(
-                    "vchat.startConversation",
-                    "session_key" to sessionKey,
-                    "conversationId" to id,
-                    "isVideo" to "false",
-                    "protocolVersion" to "5",
-                    "payload" to payload.toString(),
-                )
-                started.optString("id").ifBlank { started.optString("conversationId", id) }
-            } catch (error: MaxCallError) {
-                if (error.code != "1114") throw error
-                id
-            }
-        }
-        var conversation = account.optString("conversation_id").ifBlank(::createConversation)
-        fun parameters() = maxCall("vchat.getConversationParams", "session_key" to sessionKey, "conversationId" to conversation)
-        val response = try {
-            parameters()
-        } catch (error: MaxCallError) {
-            if (error.code != "951" && error.code != "300") throw error
-            conversation = createConversation()
-            parameters()
-        }
-        val servers = JSONArray()
-        response.optJSONObject("turn_server")?.let(servers::put)
-        for (field in listOf("turn_servers", "iceServers")) {
-            val values = response.optJSONArray(field) ?: continue
-            for (index in 0 until values.length()) servers.put(values.optJSONObject(index))
-        }
-        return turnAssignments(servers, 300).also {
-            save("max", account.put("conversation_id", conversation))
-        }
-    }
-
     suspend fun enrichProfile(provider: String, account: JSONObject): JSONObject = withContext(Dispatchers.IO) {
         if (provider == "dion") {
             runCatching {
@@ -328,89 +274,9 @@ internal class WebTurnAccounts(context: Context) {
                 if (avatar.isNotBlank()) account.put("avatar_url", avatar)
                 save("dion", account)
             }
-        } else if (provider == "max") {
-            runCatching {
-                val device = account.getString("device_id")
-                val storedToken = account.getString("token")
-                val reply = withTimeout(12_000) {
-                    exchange(
-                        Request.Builder().url("wss://api.oneme.ru/websocket").header("Origin", MAX_WEB)
-                            .header("User-Agent", MAX_AGENT).build(),
-                    ) { socket, messages ->
-                        var sequence = 0
-                        suspend fun command(opcode: Int, body: JSONObject): JSONObject {
-                            val seq = ++sequence
-                            check(socket.send(MaxWire.encode(seq, opcode, body).toByteString()))
-                            repeat(32) {
-                                val response = MaxWire.response(messages.receive().toByteArray(), seq, opcode)
-                                if (response != null) return response
-                            }
-                            error("MAX timeout")
-                        }
-                        command(
-                            6,
-                            JSONObject().put("deviceId", device).put("clientSessionId", System.currentTimeMillis())
-                                .put(
-                                    "userAgent",
-                                    JSONObject().put("deviceType", "WEB").put("pushDeviceType", "WEBPUSH")
-                                        .put("locale", "ru").put("deviceLocale", "ru").put("osVersion", "Windows")
-                                        .put("deviceName", "Chrome").put("headerUserAgent", MAX_AGENT).put("isPwa", false)
-                                        .put("appVersion", "26.12.1").put("screen", "1080x1920 1.0x").put("timezone", "Europe/Moscow"),
-                                ),
-                        )
-                        command(
-                            19,
-                            JSONObject().put("token", storedToken).put("interactive", true)
-                                .put("chatsCount", 0).put("chatsSync", 0).put("contactsSync", 0)
-                                .put("presenceSync", 0).put("draftsSync", 0),
-                        )
-                    }
-                }
-                val profile = reply.optJSONObject("profile")
-                val contact = profile?.optJSONObject("contact") ?: reply.optJSONObject("contact") ?: profile
-                if (contact != null) {
-                    val link = contact.optString("link").trim()
-                    val handle = link.substringAfterLast('/').trim().takeIf { it.isNotBlank() }?.let {
-                        if (it.startsWith("@")) it else "@$it"
-                    }
-                    val namesArr = contact.optJSONArray("names")
-                    val firstEntry = namesArr?.optJSONObject(0)
-                    val fullName = firstEntry?.let { n ->
-                        val combined = listOf(n.optString("firstName"), n.optString("lastName"))
-                            .filter { it.isNotBlank() }.joinToString(" ").trim()
-                        n.optString("name").ifBlank { combined }
-                    }.orEmpty().ifBlank { contact.optString("name") }
-                    val display = handle ?: fullName
-                    val avatar = contact.optString("baseUrl").ifBlank {
-                        contact.optString("baseRawUrl").ifBlank {
-                            contact.optString("photoUrl").ifBlank { contact.optString("avatarUrl") }
-                        }
-                    }
-                    if (display.isNotBlank()) account.put("display_name", display)
-                    if (avatar.isNotBlank()) account.put("avatar_url", avatar)
-                    save("max", account)
-                }
-            }
+
         }
         account
-    }
-
-    private class MaxCallError(val code: String) : IllegalStateException("Сервис звонков MAX отклонил запрос ($code).")
-
-    private fun maxCall(method: String, vararg fields: Pair<String, String>): JSONObject {
-        val body = FormBody.Builder().add("method", method).add("format", "JSON")
-            .add("application_key", "CNHIJPLGDIHBABABA")
-        fields.forEach { (key, value) -> body.add(key, value) }
-        val request = Request.Builder().url("https://calls.okcdn.ru/fb.do").header("Origin", MAX_WEB).post(body.build())
-        return http.newCall(request.build()).execute().use {
-            val json = readJson(it, "Звонки MAX")
-            val nested = json.optJSONObject("error")
-            val code = nested?.optString("error_code") ?: json.optString("error_code")
-            if (nested != null || code !in setOf("", "0", "null") ||
-                json.optString("error") !in setOf("", "0", "null", "false")
-            ) throw MaxCallError(code)
-            json
-        }
     }
 
     private fun turnAssignments(servers: JSONArray, seconds: Long): JSONArray {
@@ -491,8 +357,8 @@ internal class WebTurnAccounts(context: Context) {
         const val DION_WEB = "https://dion.vc"
         const val DION_API = "https://api.dion.vc"
         const val MAX_WEB = "https://web.max.ru"
-        const val MAX_AGENT =
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36"
+        private const val DION_AGENT =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/144.0.0.0 Safari/537.36"
         private val lock = Mutex()
         private val dionConference = AtomicReference<WebSocket?>()
 

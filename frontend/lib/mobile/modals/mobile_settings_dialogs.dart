@@ -1342,6 +1342,39 @@ class _MobileImportExportDialogState extends State<_MobileImportExportDialog> {
             s.zWhitelistApps = r['zWhitelistApps'];
           }
         }
+        // 2.5.3 exports routing under `exceptions`; accepting that schema
+        // keeps clipboard migration intact across the Flutter 3.0 redesign.
+        if (_includeRouting && decoded['exceptions'] is Map) {
+          final r = decoded['exceptions'] as Map;
+          String cleanList(Object? value, {bool domains = false}) {
+            final raw = value is List ? value : (value?.toString() ?? '').split(RegExp(r'[,;\s\n\r]+'));
+            return raw
+                .map((e) => e.toString().trim().replaceAll(RegExp(r'''^["']+|["']+$'''), ''))
+                .where((e) => e.isNotEmpty && (!domains || e.contains('.')))
+                .toSet()
+                .join(',');
+          }
+          final domainWhite = r['domain_is_whitelist'] == true;
+          final ipWhite = r['ip_is_whitelist'] == true;
+          final domains = cleanList(
+            domainWhite ? r['direct_domains_white'] : r['direct_domains_black'],
+            domains: true,
+          );
+          final ips = cleanList(
+            ipWhite ? r['direct_ips_white'] : r['direct_ips_black'],
+          );
+          s.zDomainWhitelist = domainWhite;
+          s.zDirectDomains = domains;
+          s.zDomainRouting = r['domain_routing_enabled'] == true;
+          s.zTemplateDomains = r['template_domains_enabled'] == true;
+          s.zExcludeRuZones = r['exclude_ru_zones_enabled'] == true;
+          s.zIpWhitelist = ipWhite;
+          s.zDirectIps = ips;
+          s.zIpRouting = r['ip_routing_enabled'] == true;
+          s.zAppWhitelist = r['is_whitelist'] == true;
+          if (r['excluded_apps'] is String) s.zExcludedApps = r['excluded_apps'];
+          if (r['whitelist_apps'] is String) s.zWhitelistApps = r['whitelist_apps'];
+        }
         if (_includeSettings && decoded['settings'] is Map) {
           final st = decoded['settings'] as Map;
           if (st['workMode'] is String) s.workMode = st['workMode'];

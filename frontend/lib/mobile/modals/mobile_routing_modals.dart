@@ -489,6 +489,9 @@ class _MobileDomainsRoutingDialogState
   late bool _templateDomains;
   late bool _excludeRu;
 
+  static String _unquote(String value) =>
+      value.trim().replaceAll(RegExp(r'''^["']+|["']+$'''), '');
+
   @override
   void initState() {
     super.initState();
@@ -498,7 +501,7 @@ class _MobileDomainsRoutingDialogState
     _ctrl = TextEditingController(
       text: widget.settings.zDirectDomains
           .split(',')
-          .map((e) => e.trim())
+          .map(_unquote)
           .where((e) => e.isNotEmpty)
           .join('\n'),
     );
@@ -512,7 +515,10 @@ class _MobileDomainsRoutingDialogState
 
   List<String> _parsed() => _ctrl.text
       .split(RegExp(r'[,;\s\n\r]+'))
-      .map((e) => e.trim().toLowerCase())
+      // Older 2.5.x clipboard exports can leave JSON quotes around each
+      // entry when pasted into the plain text editor. Treat them as wrappers
+      // so they do not get written back into settings on every save.
+      .map((e) => _unquote(e).toLowerCase())
       .where((e) => e.isNotEmpty && e.contains('.'))
       .toSet()
       .take(1024)
@@ -597,7 +603,8 @@ class _MobileDomainsRoutingDialogState
         maxLines: null,
         expands: true,
         textAlignVertical: TextAlignVertical.top,
-        onChanged: (_) => setState(() {}),
+        // Avoid rebuilding the dialog on each keystroke. Some Samsung IMEs
+        // dismiss the keyboard when the large, expanding editor is relaid out.
         cursorColor: c.contrast,
         style: TextStyle(
           color: c.textPrimary,
@@ -708,6 +715,9 @@ class _MobileIpsRoutingDialogState extends State<_MobileIpsRoutingDialog> {
   late final TextEditingController _ctrl;
   late bool _whitelist;
 
+  static String _unquote(String value) =>
+      value.trim().replaceAll(RegExp(r'''^["']+|["']+$'''), '');
+
   @override
   void initState() {
     super.initState();
@@ -715,7 +725,7 @@ class _MobileIpsRoutingDialogState extends State<_MobileIpsRoutingDialog> {
     _ctrl = TextEditingController(
       text: widget.settings.zDirectIps
           .split(',')
-          .map((e) => e.trim())
+          .map(_unquote)
           .where((e) => e.isNotEmpty)
           .join('\n'),
     );
@@ -729,7 +739,7 @@ class _MobileIpsRoutingDialogState extends State<_MobileIpsRoutingDialog> {
 
   List<String> _parsed() => _ctrl.text
       .split(RegExp(r'[,;\s\n\r]+'))
-      .map((e) => e.trim())
+      .map(_unquote)
       .where((e) => e.isNotEmpty)
       .toSet()
       .take(1024)
@@ -795,7 +805,7 @@ class _MobileIpsRoutingDialogState extends State<_MobileIpsRoutingDialog> {
         maxLines: null,
         expands: true,
         textAlignVertical: TextAlignVertical.top,
-        onChanged: (_) => setState(() {}),
+        // Keep the text field's layout stable while the IME is open.
         cursorColor: c.contrast,
         style: TextStyle(
           color: c.textPrimary,

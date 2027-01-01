@@ -1,19 +1,19 @@
 # SPDX-FileCopyrightText: 2026 amurcanov
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #
-# Сборка мобильной версии csqttr (Android) на GitHub Actions.
+# Android CI: pushes publish prereleases; workflow_dispatch versions main and
+# publishes a regular release after the version bump has been pushed.
 
 name: build-mobile
 
 on:
   push:
-    branches: [mobile]
-    tags: ['v*']
+    branches: [main, mobile]
   pull_request:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Версия релиза (например, 3.0.0)'
+        description: 'Версия релиза (строго X.Y.Z, например 3.1.0)'
         required: true
         type: string
 
@@ -25,14 +25,53 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  prepare-release:
+    if: github.event_name == 'workflow_dispatch'
+    name: Обновить версию и отправить в main
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      commit_sha: ${{ steps.release.outputs.commit_sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Проверить версию, обновить файлы и отправить commit
+        id: release
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 scripts/update_release_version.py "$VERSION"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet; then
+            git add frontend/pubspec.yaml frontend/lib/mobile/screen/mobile_root.dart
+            git commit -m "release: set version $VERSION [skip ci]"
+            git push origin HEAD:main
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "commit_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
   android:
     name: Android APK — ядро + мобильный клиент
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    needs: [prepare-release]
+    if: >-
+      always() &&
+      (github.event_name != 'workflow_dispatch' || needs.prepare-release.result == 'success')
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && needs.prepare-release.outputs.commit_sha || github.sha }}
 
       - uses: actions/setup-java@v4
         with:
@@ -66,34 +105,68 @@ jobs:
 
       - name: Сборка Android APK (split-per-abi)
         working-directory: frontend
-        run: flutter build apk --release --split-per-abi --target-platform android-arm64,android-arm --no-pub
+        env:
+          INPUT_VERSION: ${{ needs.prepare-release.outputs.version }}
+          EVENT_NAME: ${{ github.event_name }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = workflow_dispatch ]; then
+            APP_VERSION="$INPUT_VERSION"
+          else
+            APP_VERSION="$(sed -n 's/^version: *\([0-9][0-9.]*\)\(+.*\)\{0,1\}$/\1/p' pubspec.yaml | head -n1)"
+          fi
+          test -n "$APP_VERSION"
+          flutter build apk --release --split-per-abi \
+            --target-platform android-arm64,android-arm \
+            --build-name "$APP_VERSION" --build-number "$RUN_NUMBER" --no-pub
 
-      - name: Публикация APK
+      - name: Публикация APK артефакта
+        if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@v4
         with:
-          name: csqttr-android
+          name: csqttr-android-pr-${{ github.event.pull_request.number }}
           path: frontend/build/app/outputs/flutter-apk/*.apk
           if-no-files-found: error
 
-      - name: Публикация релиза
-        if: github.event_name == 'workflow_dispatch'
+      - name: Публикация prerelease после push
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          VERSION="${VERSION#v}"
-          if [ -z "$VERSION" ]; then
-            echo "::error::Не задана версия релиза"
-            exit 1
-          fi
-          TAG="v$VERSION"
+          VERSION="$(sed -n 's/^version: *\([0-9][0-9.]*\)\(+.*\)\{0,1\}$/\1/p' frontend/pubspec.yaml | head -n1)"
+          SHORT_SHA="$(git rev-parse --short=12 HEAD)"
+          TAG="v${VERSION}-${SHORT_SHA}"
           APKS=(frontend/build/app/outputs/flutter-apk/*.apk)
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${APKS[@]}" --clobber
           else
             gh release create "$TAG" "${APKS[@]}" \
-              --target "$GITHUB_SHA" \
+              --target "$(git rev-parse HEAD)" \
+              --title "csqttr ${VERSION} prerelease ${SHORT_SHA}" \
+              --notes "Автоматическая prerelease сборка из push в ${GITHUB_REF_NAME}." \
+              --prerelease
+          fi
+
+      - name: Публикация обычного релиза
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.prepare-release.outputs.version }}
+        run: |
+          set -euo pipefail
+          TAG="v$VERSION"
+          APKS=(frontend/build/app/outputs/flutter-apk/*.apk)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${APKS[@]}" --clobber
+            RELEASE_ID="$(gh release view "$TAG" --json databaseId --jq .databaseId)"
+            gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" \
+              --method PATCH --field "tag_name=$TAG" --field "name=csqttr $VERSION" \
+              --field "body=Релиз csqttr $VERSION" --field prerelease=false --field draft=false
+          else
+            gh release create "$TAG" "${APKS[@]}" \
+              --target "$(git rev-parse HEAD)" \
               --title "csqttr $VERSION" \
               --notes "Релиз csqttr $VERSION"
           fi
