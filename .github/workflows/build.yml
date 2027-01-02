@@ -103,6 +103,31 @@ jobs:
           cargo check
           cargo test --lib
 
+      - name: Подготовить подпись release APK
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ] || \
+             [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            if [ "$EVENT_NAME" = pull_request ]; then
+              echo "Signing secrets are unavailable; PR APK will use the debug key."
+              exit 0
+            fi
+            echo "Release signing secrets are required for Android CI builds." >&2
+            exit 1
+          fi
+          KEYSTORE_FILE="$RUNNER_TEMP/csqttr-release.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+          echo "KEYSTORE_FILE=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+          echo "KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+          echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+
       - name: Сборка Android APK (split-per-abi)
         working-directory: frontend
         env:

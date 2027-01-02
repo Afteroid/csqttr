@@ -22,11 +22,35 @@ android {
         versionName = flutter.versionName
     }
 
+    val signingStoreFile = System.getenv("KEYSTORE_FILE")
+    val signingKeyAlias = System.getenv("KEY_ALIAS")
+    val signingKeyPassword = System.getenv("KEY_PASSWORD")
+    val signingStorePassword = System.getenv("KEYSTORE_PASSWORD")
+    val signingValues = listOf(
+        signingStoreFile,
+        signingKeyAlias,
+        signingKeyPassword,
+        signingStorePassword,
+    )
+    if (signingValues.all { !it.isNullOrBlank() }) {
+        signingConfigs {
+            create("releaseSecrets") {
+                storeFile = file(signingStoreFile!!)
+                keyAlias = signingKeyAlias
+                keyPassword = signingKeyPassword
+                storePassword = signingStorePassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (signingValues.all { !it.isNullOrBlank() }) {
+                signingConfigs.getByName("releaseSecrets")
+            } else {
+                // Fork pull requests do not receive repository secrets.
+                signingConfigs.getByName("debug")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

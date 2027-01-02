@@ -436,18 +436,9 @@ class _MobileAppsRoutingDialogState extends State<_MobileAppsRoutingDialog> {
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          if (constraints.maxHeight < 330) {
-            return SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  ...pinnedTop,
-                  SizedBox(height: 180, child: appsList),
-                ],
-              ),
-            );
-          }
+          // Keep the search field mounted in the same subtree when the IME
+          // changes the available height. Reparenting it on keyboard open
+          // makes Android dismiss the keyboard while typing.
           return Column(
             mainAxisSize: MainAxisSize.max,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -665,18 +656,7 @@ class _MobileDomainsRoutingDialogState
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          if (constraints.maxHeight < 280) {
-            return SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  ...pinnedTop,
-                  SizedBox(height: 160, child: editor),
-                ],
-              ),
-            );
-          }
+          // Keep the editor mounted while the keyboard resizes the dialog.
           return Column(
             mainAxisSize: MainAxisSize.max,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -858,18 +838,7 @@ class _MobileIpsRoutingDialogState extends State<_MobileIpsRoutingDialog> {
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          if (constraints.maxHeight < 210) {
-            return SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  ...pinnedTop,
-                  SizedBox(height: 150, child: editor),
-                ],
-              ),
-            );
-          }
+          // Keep the editor mounted while the keyboard resizes the dialog.
           return Column(
             mainAxisSize: MainAxisSize.max,
             crossAxisAlignment: CrossAxisAlignment.stretch,
